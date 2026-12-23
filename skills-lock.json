@@ -1,0 +1,17 @@
+{
+  "skills": {
+    "agents-md-init": {
+      "computedHash": "4afd43c18257343f49327915abe5da93d45f9d2525a92edc61432c4b2419919d",
+      "skillPath": "skills/agents-md-init/SKILL.md",
+      "source": "JudeVajira/skills",
+      "sourceType": "github"
+    },
+    "repo-memory": {
+      "computedHash": "1fb9e477ecfea4238cab893fd6452ec2124a308309187de698c96f904cf0f412",
+      "skillPath": "skills/repo-memory/SKILL.md",
+      "source": "JudeVajira/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,52 +1,29 @@
-import type { CsvExportLayout, ExportOptions, ExportPreferences } from "./types";
+import { rollDateRange } from "./dateRange";
+import type { CsvExportLayout, DateRange, ExportOptions, ExportPreferences } from "./types";
 import { normalizeLocalPathForDisplay } from "./paths";
 
 const defaultCsvLayout: CsvExportLayout = "spenlioCombined";
 
 export function createExportPreferences(
   options: ExportOptions,
-  dryRun: boolean,
   savedAt = new Date().toISOString(),
 ): ExportPreferences {
   return {
     schemaVersion: 1,
     options: normalizeExportOptions(options),
-    dryRun,
     savedAt,
   };
 }
 
-export function applyExportPreferences(
+/** Restores saved options. "Last month" means last month today, not the month it was saved in. */
+export function restoreExportOptions(
   fallbackOptions: ExportOptions,
-  fallbackDryRun: boolean,
   preferences: ExportPreferences | null,
-): { options: ExportOptions; dryRun: boolean } {
-  if (!preferences) {
-    return {
-      options: fallbackOptions,
-      dryRun: fallbackDryRun,
-    };
-  }
-
-  return {
-    options: {
-      ...fallbackOptions,
-      ...normalizeExportOptions(preferences.options),
-    },
-    dryRun: preferences.dryRun,
-  };
-}
-
-export function parseExportPreferences(value: string | null): ExportPreferences | null {
-  if (!value) {
-    return null;
-  }
-
-  try {
-    return coerceExportPreferences(JSON.parse(value));
-  } catch {
-    return null;
-  }
+  now = new Date(),
+): ExportOptions {
+  return preferences
+    ? rollDateRange({ ...fallbackOptions, ...normalizeExportOptions(preferences.options) }, now)
+    : fallbackOptions;
 }
 
 export function coerceExportPreferences(value: unknown): ExportPreferences | null {
@@ -54,7 +31,7 @@ export function coerceExportPreferences(value: unknown): ExportPreferences | nul
     return null;
   }
 
-  if (typeof value.dryRun !== "boolean" || typeof value.savedAt !== "string") {
+  if (typeof value.savedAt !== "string") {
     return null;
   }
 
@@ -66,7 +43,6 @@ export function coerceExportPreferences(value: unknown): ExportPreferences | nul
   return {
     schemaVersion: 1,
     options,
-    dryRun: value.dryRun,
     savedAt: value.savedAt,
   };
 }
@@ -80,6 +56,7 @@ function normalizeExportOptions(options: ExportOptions): ExportOptions {
     encryptedBackup: options.encryptedBackup ?? false,
     attachmentRoot: normalizeLocalPathForDisplay(options.attachmentRoot ?? ""),
     copyMethod: options.copyMethod,
+    dateRange: options.dateRange,
     startDate: options.startDate ?? "",
     endDate: options.endDate ?? "",
     conversationFilter: options.conversationFilter ?? "",
@@ -119,6 +96,9 @@ function coerceExportOptions(value: Record<string, unknown>): ExportOptions | nu
     return null;
   }
 
+  const startDate = optionalString(value.startDate);
+  const endDate = optionalString(value.endDate);
+
   return {
     format: value.format,
     platform: value.platform,
@@ -127,8 +107,9 @@ function coerceExportOptions(value: Record<string, unknown>): ExportOptions | nu
     encryptedBackup,
     attachmentRoot: normalizeLocalPathForDisplay(optionalString(value.attachmentRoot)),
     copyMethod: value.copyMethod,
-    startDate: optionalString(value.startDate),
-    endDate: optionalString(value.endDate),
+    dateRange: coerceDateRange(value.dateRange, startDate, endDate),
+    startDate,
+    endDate,
     conversationFilter: optionalString(value.conversationFilter),
     customName: optionalString(value.customName),
     csvLayout: normalizeCsvLayout(value.csvLayout),
@@ -141,6 +122,21 @@ function coerceExportOptions(value: Record<string, unknown>): ExportOptions | nu
 
 function optionalString(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+/** Settings saved before ranges had names only carry dates. */
+function coerceDateRange(value: unknown, startDate: string, endDate: string): DateRange {
+  if (
+    value === "all" ||
+    value === "thisMonth" ||
+    value === "lastMonth" ||
+    value === "thisYear" ||
+    value === "custom"
+  ) {
+    return value;
+  }
+
+  return startDate || endDate ? "custom" : "all";
 }
 
 function normalizeCsvLayout(value: unknown): CsvExportLayout {

@@ -15,8 +15,9 @@ const baseOptions: ExportOptions = {
   encryptedBackup: false,
   attachmentRoot: "",
   copyMethod: "full",
+  dateRange: "custom",
   startDate: "2020-01-01",
-  endDate: "2021-01-01",
+  endDate: "2020-12-31",
   conversationFilter: "steve@apple.com,5558675309",
   customName: "",
   csvLayout: "spenlioCombined",
@@ -53,6 +54,26 @@ describe("buildExporterCommand", () => {
     expect(command.displayCommand).toContain("\"~/export output\"");
   });
 
+  it("asks the exporter to stop after the last chosen day, not before it", () => {
+    const lastDay = (endDate: string) => {
+      const { args } = buildExporterCommand("imessage-exporter", { ...baseOptions, endDate });
+      return args[args.indexOf("-e") + 1];
+    };
+
+    expect(lastDay("2024-02-28")).toBe("2024-02-29");
+    expect(lastDay("2026-11-30")).toBe("2026-12-01");
+  });
+
+  it("accepts a single day", () => {
+    expect(
+      validateExportOptions("imessage-exporter", {
+        ...baseOptions,
+        startDate: "2026-12-23",
+        endDate: "2026-12-23",
+      }),
+    ).toEqual([]);
+  });
+
   it("validates date ranges and conflicting identity options", () => {
     const issues = validateExportOptions("imessage-exporter", {
       ...baseOptions,
@@ -75,11 +96,11 @@ describe("buildExporterCommand", () => {
     expect(issues).toEqual([
       {
         field: "startDate",
-        message: "Start date must be a valid calendar date in YYYY-MM-DD format.",
+        message: "The first day isn't a real date. Pick it from the calendar.",
       },
       {
         field: "endDate",
-        message: "End date must be a valid calendar date in YYYY-MM-DD format.",
+        message: "The last day isn't a real date. Pick it from the calendar.",
       },
     ]);
   });
@@ -91,7 +112,7 @@ describe("buildExporterCommand", () => {
         platform: "iOS",
         databasePath: "",
       }).map((issue) => issue.message),
-    ).toContain("Choose the iPhone backup folder that contains the messages you want to save.");
+    ).toContain("Choose an iPhone backup to continue.");
 
     expect(
       validateExportOptions("imessage-exporter", {
@@ -99,7 +120,7 @@ describe("buildExporterCommand", () => {
         platform: "macOS",
         databasePath: "/Users/me/Messages",
       }).map((issue) => issue.message),
-    ).toContain("macOS sources should point to a chat.db file when a custom source is provided.");
+    ).toContain("Choose a file called chat.db, or pick This Mac.");
 
     expect(
       validateExportOptions("imessage-exporter", {
@@ -107,7 +128,7 @@ describe("buildExporterCommand", () => {
         platform: "iOS",
         databasePath: "/Users/me/Library/Messages/chat.db",
       }).map((issue) => issue.message),
-    ).toContain("iOS sources should point to an iPhone backup folder, not a chat.db file.");
+    ).toContain("That's a file from a Mac. Choose an iPhone backup instead.");
 
     expect(
       validateExportOptions("imessage-exporter", {
@@ -148,6 +169,16 @@ describe("buildExporterCommand", () => {
     expect(command.args.slice(0, 2)).toEqual(["-f", "txt"]);
   });
 
+  it("does not copy photos for a spreadsheet, which only holds text", () => {
+    const { args } = buildExporterCommand("imessage-exporter", {
+      ...baseOptions,
+      format: "csv",
+      copyMethod: "full",
+    });
+
+    expect(args[args.indexOf("-c") + 1]).toBe("disabled");
+  });
+
   it("normalizes Windows extended path prefixes in command args and previews", () => {
     const command = buildExporterCommand("imessage-exporter", {
       ...baseOptions,
@@ -180,7 +211,7 @@ describe("buildExporterCommand", () => {
       }),
     ).toContainEqual({
       field: "executablePath",
-      message: "Set up or choose an exporter before running an export.",
+      message: "The export tool is not set up yet.",
     });
   });
 
@@ -209,7 +240,7 @@ describe("buildExporterCommand", () => {
 
     expect(validateExportOptions("imessage-exporter", encryptedOptions)).toContainEqual({
       field: "backupPassword",
-      message: "Enter the backup password for this encrypted iPhone backup.",
+      message: "Type the password for this backup first.",
     });
     expect(
       validateExportOptions("imessage-exporter", encryptedOptions, {

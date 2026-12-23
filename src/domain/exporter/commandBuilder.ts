@@ -1,7 +1,6 @@
 import type { BuiltCommand, ExportOptions, ExportRuntimeSecrets, ValidationIssue } from "./types";
+import { nextDay, parseDay } from "./dateRange";
 import { normalizeLocalPathForDisplay } from "./paths";
-
-const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 export function validateExportOptions(
   executablePath: string,
@@ -14,14 +13,14 @@ export function validateExportOptions(
   if (!executablePath.trim() && !structuredCsvExport) {
     issues.push({
       field: "executablePath",
-      message: "Set up or choose an exporter before running an export.",
+      message: "The export tool is not set up yet.",
     });
   }
 
   if (!options.outputPath.trim()) {
     issues.push({
       field: "outputPath",
-      message: "Choose an output folder for exported files.",
+      message: "Choose a folder to save to.",
     });
   }
 
@@ -29,63 +28,59 @@ export function validateExportOptions(
   if (!sourcePath && options.platform === "iOS") {
     issues.push({
       field: "databasePath",
-      message: "Choose the iPhone backup folder that contains the messages you want to save.",
+      message: "Choose an iPhone backup to continue.",
     });
   }
 
   if (sourcePath && options.platform === "macOS" && !isChatDatabasePath(sourcePath)) {
     issues.push({
       field: "databasePath",
-      message: "macOS sources should point to a chat.db file when a custom source is provided.",
+      message: "Choose a file called chat.db, or pick This Mac.",
     });
   }
 
   if (sourcePath && options.platform === "iOS" && isChatDatabasePath(sourcePath)) {
     issues.push({
       field: "databasePath",
-      message: "iOS sources should point to an iPhone backup folder, not a chat.db file.",
+      message: "That's a file from a Mac. Choose an iPhone backup instead.",
     });
   }
 
   if (options.platform === "iOS" && options.encryptedBackup && !runtimeSecrets.backupPassword?.trim()) {
     issues.push({
       field: "backupPassword",
-      message: "Enter the backup password for this encrypted iPhone backup.",
+      message: "Type the password for this backup first.",
     });
   }
 
-  const parsedStartDate = parseDateOnly(options.startDate);
-  const parsedEndDate = parseDateOnly(options.endDate);
+  const parsedStartDate = parseDay(options.startDate);
+  const parsedEndDate = parseDay(options.endDate);
 
   if (options.startDate && !parsedStartDate) {
     issues.push({
       field: "startDate",
-      message: "Start date must be a valid calendar date in YYYY-MM-DD format.",
+      message: "The first day isn't a real date. Pick it from the calendar.",
     });
   }
 
   if (options.endDate && !parsedEndDate) {
     issues.push({
       field: "endDate",
-      message: "End date must be a valid calendar date in YYYY-MM-DD format.",
+      message: "The last day isn't a real date. Pick it from the calendar.",
     });
   }
 
-  if (
-    parsedStartDate &&
-    parsedEndDate &&
-    parsedStartDate.getTime() >= parsedEndDate.getTime()
-  ) {
+  if (parsedStartDate && parsedEndDate && parsedStartDate > parsedEndDate) {
     issues.push({
       field: "endDate",
-      message: "End date must be after the start date. imessage-exporter treats the end date as exclusive.",
+      message: "The last day is before the first day. Swap them round.",
     });
   }
 
   if (options.customName?.trim() && options.useCallerId) {
     issues.push({
       field: "customName",
-      message: "Custom name cannot be combined with caller ID mode.",
+      message: "Use either a name or your phone number, not both.",
     });
   }
 
@@ -107,7 +102,8 @@ export function buildExporterCommand(
     "-o",
     normalizeLocalPathForDisplay(options.outputPath),
     "-c",
-    options.copyMethod,
+    // The spreadsheet only holds text, so copying photos for it would waste time and space.
+    options.format === "csv" ? "disabled" : options.copyMethod,
     "-a",
     options.platform,
   ];
@@ -117,7 +113,8 @@ export function buildExporterCommand(
     pushPathValue(args, "-r", options.attachmentRoot);
   }
   pushValue(args, "-s", options.startDate);
-  pushValue(args, "-e", options.endDate);
+  // The exporter stops at the start of this day, so ask for the day after the last one we want.
+  pushValue(args, "-e", nextDay(options.endDate));
   pushValue(args, "-t", options.conversationFilter);
   pushValue(args, "-m", options.customName);
 
@@ -187,26 +184,6 @@ function isChatDatabasePath(value: string): boolean {
   return normalized === "chat.db" || normalized.endsWith("/chat.db");
 }
 
-function parseDateOnly(value?: string): Date | null {
-  if (!value) {
-    return null;
-  }
-
-  const match = datePattern.exec(value);
-  if (!match) {
-    return null;
-  }
-
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-
-  return date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-    ? date
-    : null;
-}
-
 function quoteForDisplay(value: string): string {
   if (!value) {
     return "\"\"";
@@ -217,4 +194,8 @@ function quoteForDisplay(value: string): string {
   }
 
   return `"${value.replace(/\\/gu, "\\\\").replace(/"/gu, "\\\"")}"`;
+}
+
+export function issuesFor(issues: ValidationIssue[], field: ValidationIssue["field"]): string[] {
+  return issues.filter((issue) => issue.field === field).map((issue) => issue.message);
 }

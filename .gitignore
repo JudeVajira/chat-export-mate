@@ -30,3 +30,15 @@ AGENTS.user.md
 *.njsproj
 *.sln
 *.sw?
+
+# Agent skills come from skills-lock.json; restore with: npx skills install
+# skills:start
+/.agents/skills/agents-md-init
+/.agents/skills/repo-memory
+/.claude/skills/agents-md-init
+/.claude/skills/repo-memory
+# skills:end
+
+# Playwright output
+/test-results/
+/playwright-report/

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyEditionDefaults, enforceEditionOptions } from "./appEdition";
-import { defaultExportOptions } from "./data/mockWorkspace";
+import { editionDefaultOptions, enforceEditionOptions } from "./appEdition";
+import { defaultExportOptions } from "./domain/exporter/defaults";
 
 describe("app edition configuration", () => {
   it("keeps general export options unchanged", () => {
@@ -8,13 +8,13 @@ describe("app edition configuration", () => {
   });
 
   it("defaults the Spenlio edition to iPhone finance CSV", () => {
-    expect(applyEditionDefaults(defaultExportOptions, "spenlio")).toMatchObject({
+    expect(editionDefaultOptions("spenlio")).toMatchObject({
       format: "csv",
       platform: "iOS",
       csvLayout: "spenlioCombined",
       copyMethod: "disabled",
       noProgress: true,
-      outputPath: "~/spenlio_sms_export",
+      outputPath: "~/Spenlio",
     });
   });
 

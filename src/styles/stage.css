@@ -1,0 +1,543 @@
+.stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  margin: 10px 10px 10px 0;
+  border-radius: 26px;
+  background: linear-gradient(
+    168deg,
+    color-mix(in oklch, var(--tone), white 9%),
+    color-mix(in oklch, var(--tone), black 20%)
+  );
+  color: #fff;
+  overflow: clip;
+}
+
+.stage-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 0 24px 20px;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.stage-caption small {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.stage-floor {
+  position: relative;
+  min-height: 0;
+}
+
+.object-pose {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  transform-origin: 50% 100%;
+}
+
+/* Seen from the folder, things stand on a line just below its edge. */
+.stage-floor[data-folder] .object-pose {
+  inset: 0 0 calc(50% - 96px);
+  grid-template-rows: 100%;
+  place-items: end center;
+}
+
+.object {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(430px, 88%);
+  background: var(--paper);
+  box-shadow:
+    0 0 0 0 oklch(0.17 0.012 230),
+    0 30px 60px -18px rgb(0 0 0 / 0.45);
+  color: var(--ink);
+  overflow: clip;
+  transition: box-shadow 0.25s;
+}
+
+.messages {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+}
+
+.message {
+  position: relative;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.no-messages {
+  padding: 26px 12px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  text-align: center;
+}
+
+.photo {
+  display: block;
+  width: 150px;
+  border-radius: 10px;
+}
+
+.photo-sky {
+  fill: oklch(0.87 0.07 70);
+}
+
+.photo-sun {
+  fill: oklch(0.96 0.06 90);
+}
+
+.photo-hill {
+  fill: oklch(0.6 0.07 215);
+}
+
+.photo-shore {
+  fill: oklch(0.44 0.06 220);
+}
+
+.photo-tower {
+  fill: oklch(0.97 0.02 60);
+}
+
+/* On a phone */
+
+.object--phone {
+  width: 276px;
+  height: clamp(420px, 66vh, 556px);
+  box-shadow:
+    0 0 0 9px oklch(0.17 0.012 230),
+    0 30px 60px -18px rgb(0 0 0 / 0.5);
+}
+
+.object--phone .messages {
+  justify-content: flex-end;
+  padding: 10px 12px 18px;
+  overflow: clip;
+  mask-image: linear-gradient(transparent, #000 44px);
+}
+
+.phone-top {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 11px 16px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.phone-top strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-island {
+  width: 82px;
+  height: 22px;
+  border-radius: 11px;
+  background: oklch(0.17 0.012 230);
+}
+
+.object--phone {
+  transition:
+    box-shadow 0.25s,
+    background-color 0.3s;
+}
+
+.object--phone.is-asleep {
+  background: oklch(0.21 0.014 230);
+  color: oklch(0.72 0.012 230);
+}
+
+.is-asleep .phone-top {
+  border-color: transparent;
+}
+
+/* Until there is a backup to read, the messages are only outlines. Then they light up in turn. */
+.on-phone {
+  background: color-mix(in oklab, var(--bubble) calc(var(--lit) * 100%), rgb(255 255 255 / 0.05));
+  transition: --lit 0.4s calc(var(--order) * 70ms);
+}
+
+.is-asleep .on-phone {
+  --lit: 0;
+}
+
+.on-phone > span {
+  opacity: var(--lit);
+}
+
+.on-phone,
+.on-page {
+  align-self: flex-start;
+  display: grid;
+  max-width: 82%;
+  padding: 7px 12px 8px;
+  --bubble: var(--paper-soft);
+}
+
+.on-page {
+  background: var(--bubble);
+}
+
+.on-phone.message--mine,
+.on-page.message--mine {
+  align-self: flex-end;
+  --bubble: var(--tone);
+  color: #fff;
+}
+
+.on-phone.message--photo,
+.on-page.message--photo {
+  padding: 5px;
+}
+
+.on-phone .m-from {
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* As a web page */
+
+.page-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 7px 8px 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--paper-soft);
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.page-tabs span {
+  padding: 6px 12px 7px;
+  border-radius: 9px 9px 0 0;
+}
+
+.page-tabs .is-open {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.on-page .m-time {
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+
+.on-page.message--mine .m-time {
+  color: #fff;
+}
+
+.on-page.message--photo .m-time {
+  padding: 3px 7px 1px;
+}
+
+/* As plain text */
+
+.object--text {
+  width: min(390px, 84%);
+}
+
+.text-top {
+  padding: 10px 18px 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.object--text .messages {
+  gap: 9px;
+  padding: 10px 18px 18px;
+}
+
+.on-text {
+  display: grid;
+  font: 12.5px/1.45 var(--mono);
+}
+
+/* As a spreadsheet */
+
+.object--sheet,
+.object--finance,
+.object--senders {
+  width: min(560px, 93%);
+}
+
+.object--sheet .messages,
+.object--finance .messages,
+.object--senders .messages {
+  gap: 0;
+  padding: 0 0 6px;
+}
+
+.sheet-row,
+.on-sheet,
+.on-finance,
+.on-senders {
+  display: grid;
+  grid-template-columns: 94px 120px 82px minmax(0, 1fr);
+  align-items: center;
+  min-height: 48px;
+  padding: 5px 6px 5px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.object--sheet .sheet-row,
+.on-sheet {
+  grid-template-columns: 124px 48px minmax(0, 1fr);
+}
+
+.on-sheet {
+  min-height: 38px;
+}
+
+.object .sheet-head {
+  min-height: 36px;
+  border-radius: 12px 12px 0 0;
+  background: var(--paper-soft);
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.on-sheet span,
+.on-finance span,
+.on-senders span {
+  overflow-wrap: anywhere;
+  padding-right: 8px;
+}
+
+.file-name {
+  padding: 11px 16px 5px;
+  border-bottom: 1px solid var(--line);
+  color: var(--tone-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+/* The folder */
+
+.folder {
+  position: absolute;
+  left: 50%;
+  width: min(390px, 82%);
+  margin-left: calc(min(390px, 82%) / -2);
+  pointer-events: none;
+}
+
+.folder-back {
+  top: calc(50% - 24px);
+  z-index: 1;
+}
+
+.folder-back svg {
+  display: block;
+  width: 100%;
+  fill: color-mix(in oklch, var(--tone), white 58%);
+}
+
+.folder-front {
+  top: calc(50% + 56px);
+  z-index: 4;
+  height: 184px;
+  perspective: 900px;
+}
+
+.folder-flap {
+  display: grid;
+  align-content: end;
+  height: 100%;
+  padding: 18px 22px;
+  border-radius: 18px;
+  background: linear-gradient(
+    color-mix(in oklch, var(--tone), white 86%),
+    color-mix(in oklch, var(--tone), white 74%)
+  );
+  box-shadow: 0 -6px 18px rgb(0 0 0 / 0.12);
+  color: color-mix(in oklch, var(--tone), black 45%);
+  transform-origin: 50% 100%;
+}
+
+.folder-flap strong {
+  overflow: hidden;
+  font: 680 22px/1.2 var(--display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-mark {
+  position: absolute;
+  top: 34px;
+  left: calc(50% - 32px);
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.folder-mark svg {
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The red mark people know from a message that was not delivered. */
+.folder-mark--failed {
+  background: oklch(0.56 0.21 27);
+  font: 700 38px/1 var(--display);
+}
+
+.arrivals {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+
+.arrivals i,
+.burst i {
+  position: absolute;
+  left: 50%;
+  width: 54px;
+  height: 32px;
+  border-radius: 16px 16px 16px 4px;
+  background: #fff;
+  opacity: 0;
+}
+
+.arrivals i {
+  top: calc(50% + 70px);
+}
+
+.arrivals i:nth-child(even),
+.burst i:nth-child(even) {
+  border-radius: 16px 16px 4px;
+  background: color-mix(in oklch, var(--tone), white 72%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .arrivals i {
+    animation: arrive 1.9s cubic-bezier(0.5, 0, 0.75, 0.6) infinite;
+  }
+
+  .arrivals i:nth-child(1) {
+    --from: -118px;
+    --turn: -14deg;
+  }
+
+  .arrivals i:nth-child(2) {
+    --from: 34px;
+    --turn: 11deg;
+    animation-delay: 0.55s;
+  }
+
+  .arrivals i:nth-child(3) {
+    --from: -46px;
+    --turn: 6deg;
+    animation-delay: 1.02s;
+  }
+
+  .arrivals i:nth-child(4) {
+    --from: 78px;
+    --turn: -8deg;
+    animation-delay: 1.38s;
+  }
+
+  .burst i {
+    top: 50px;
+    animation: burst 0.9s cubic-bezier(0.15, 0.8, 0.4, 1) 0.34s;
+  }
+
+  .burst i:nth-child(1) {
+    --x: -210px;
+    --y: -120px;
+  }
+
+  .burst i:nth-child(2) {
+    --x: -140px;
+    --y: -205px;
+  }
+
+  .burst i:nth-child(3) {
+    --x: -60px;
+    --y: -165px;
+  }
+
+  .burst i:nth-child(4) {
+    --x: 8px;
+    --y: -240px;
+  }
+
+  .burst i:nth-child(5) {
+    --x: 74px;
+    --y: -172px;
+  }
+
+  .burst i:nth-child(6) {
+    --x: 146px;
+    --y: -214px;
+  }
+
+  .burst i:nth-child(7) {
+    --x: 200px;
+    --y: -110px;
+  }
+}
+
+@keyframes arrive {
+  0% {
+    opacity: 0;
+    transform: translate(var(--from), -330px) rotate(var(--turn));
+  }
+
+  16% {
+    opacity: 1;
+  }
+
+  92% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--from) * 0.5 - 14px), 40px) rotate(0deg);
+  }
+}
+
+@keyframes burst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.3);
+  }
+
+  25% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--x)), var(--y)) scale(0.9);
+  }
+}
