@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defaultExportOptions } from "./defaults";
 import { describeRun, describeSeconds, secondsBetween } from "./runOutcome";
-import type { ExportOptions, ExportRunResult } from "./types";
+import type { DateRange, ExportOptions, ExportRunResult } from "./types";
 
 const result: ExportRunResult = {
   command: "imessage-exporter -f html",
@@ -57,19 +57,23 @@ describe("run outcomes", () => {
     }
   });
 
-  it("points at the name when someone asked for one, not at the backup or the dates", () => {
+  it("tells a name without messages apart from days without messages", () => {
+    const empty = { ...result, conversationCount: 0 };
     const noTexts = {
       ...result,
       success: false,
       stderr: "No named business-sender SMS messages were found.",
     };
+    const mum = (run: ExportRunResult, dateRange: DateRange) =>
+      describeRun(run, asked({ conversationFilter: "Mum", dateRange }));
 
-    for (const dateRange of ["all", "custom"] as const) {
-      for (const run of [{ ...result, conversationCount: 0 }, noTexts]) {
-        const outcome = describeRun(run, asked({ conversationFilter: "Mum", dateRange }));
-        expect(outcome).toMatchObject({ error: { recovery: "person" } });
-        expect(JSON.stringify(outcome)).toContain("“Mum”");
-      }
+    // The export tool found the name, or it would have refused it. Only the days are left.
+    expect(mum(empty, "lastMonth")).toMatchObject({ error: { recovery: "range" } });
+    for (const outcome of [mum(empty, "all"), mum(noTexts, "all"), mum(noTexts, "lastMonth")]) {
+      expect(outcome).toMatchObject({ error: { recovery: "person" } });
+    }
+    for (const run of [empty, noTexts]) {
+      expect(JSON.stringify(mum(run, "lastMonth"))).toContain("“Mum”");
     }
   });
 

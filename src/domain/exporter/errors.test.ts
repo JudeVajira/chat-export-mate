@@ -15,6 +15,7 @@ describe("translateExporterError", () => {
     ["export.csv is open in another program, so it could not be replaced: (os error 32)", "retry"],
     ["Invalid configuration: File not found in backup: 31bb", "source"],
     ["Failed to convert image: imagemagick", "photos"],
+    ["Failed writing decrypted Manifest.db: There is not enough space on the disk. (os error 112)", "space"],
     ["Selected filter `zzz` does not match any participants!", "person"],
     ["Password or derived key is incorrect", "password"],
     ["Manifest.plist not found at C:/Backup/1", "source"],

@@ -58,14 +58,21 @@ const noBusinessTexts: FriendlyError = {
 };
 
 /**
- * Finding nothing has another cause depending on what was asked for. A name narrows everything
- * down the most, and wider dates can't help someone who already asked for everything.
+ * Finding nothing has another cause depending on what was asked for: the days, the name, or, for
+ * someone who asked for everything, the backup itself.
  */
 export function forAnswers(
   error: FriendlyError,
   { conversationFilter, dateRange }: Pick<ExportOptions, "conversationFilter" | "dateRange">,
 ): FriendlyError {
   const name = conversationFilter?.trim();
+  if (name && error.title === nothingMatched.title && dateRange !== "all") {
+    // The export tool refuses a name it can't find, so this one is there.
+    return {
+      ...error,
+      explanation: `“${name}” is in the backup, but has no messages on the days you chose.`,
+    };
+  }
   if (name && (error.title === nothingMatched.title || error.title === noBusinessTexts.title)) {
     const where = dateRange === "all" ? "in it" : "on the days you chose";
     const only =
@@ -79,6 +86,7 @@ export function forAnswers(
         "Press “Change the name”. Type another one, or empty the box to get everyone.",
       ],
       recovery: "person",
+      rawDetails: error.rawDetails,
     };
   }
   if (dateRange !== "all") {
@@ -291,6 +299,18 @@ const rules: ErrorRule[] = [
     },
   },
   {
+    // Before the password, because unlocking a backup can also fill the drive.
+    pattern: noSpace,
+    error: {
+      title: "There isn't enough free space",
+      explanation: "The drive you're saving to is too full for these messages.",
+      steps: [
+        "Have a USB drive? Plug it in, press “Choose another folder” and pick the drive.",
+      ],
+      recovery: "space",
+    },
+  },
+  {
     pattern: /encrypted.*backup|password|decrypt|decryption|unlock/i,
     error: {
       title: "That password didn't open the backup",
@@ -308,17 +328,6 @@ const rules: ErrorRule[] = [
     pattern:
       /no such file|cannot find|not found|does not exist at the specified path|chat\.db|manifest/i,
     error: unreadableBackup,
-  },
-  {
-    pattern: noSpace,
-    error: {
-      title: "There isn't enough free space",
-      explanation: "The drive you're saving to is too full for these messages.",
-      steps: [
-        "Have a USB drive? Plug it in, press “Choose another folder” and pick the drive.",
-      ],
-      recovery: "space",
-    },
   },
   {
     pattern: /imagemagick|ffmpeg|convert/i,
