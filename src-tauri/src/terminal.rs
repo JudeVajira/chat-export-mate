@@ -4,22 +4,24 @@
 //! command-line argument, which every program on the computer could read.
 
 use crate::{
-    process::{describe_start_error, redact, ProcessRunOutput},
+    process::{describe_start_error, ProcessRunOutput},
     runs::{CancelFlag, CANCELLED_MESSAGE},
     support::{timestamp_millis, to_string},
 };
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::{
-    env, fs,
+    env,
+    fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::mpsc::{self, RecvTimeoutError},
     thread,
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const PASSWORD_PROMPT: &str = "Enter password";
+const PROMPT_MARKS: [char; 2] = ['>', ' '];
 /// The exporter hides typing just after it prints the prompt.
 const PROMPT_SETTLES: Duration = Duration::from_millis(150);
 /// Wide enough that the terminal never wraps a line, which would split paths and messages.
@@ -30,7 +32,7 @@ const SCREEN: PtySize = PtySize {
     pixel_height: 0,
 };
 
-/// Runs a program to completion and types `password` when it asks. The password is removed from
+/// Runs a program to completion and types `password` when it asks. The typed line is left out of
 /// everything this function returns or emits.
 pub fn run_with_password(
     executable_path: &str,
@@ -40,7 +42,6 @@ pub fn run_with_password(
     mut emit_output: impl FnMut(&str, &str),
 ) -> ProcessRunOutput {
     run(executable_path, args, password, cancel, &mut emit_output).unwrap_or_else(|error| {
-        let error = redact(&error, Some(password));
         emit_output("stderr", &error);
         ProcessRunOutput::failed(error)
     })
@@ -75,10 +76,14 @@ fn run(
     let mut screen = Screen::default();
     let mut text = String::new();
     let mut report = |line: &str| {
-        let line = redact(line, Some(password));
-        if !matches!(line.trim(), "" | ">") && !line.contains(PASSWORD_PROMPT) {
-            emit_output("stdout", &line);
-            text.push_str(&line);
+        let words = line.trim_matches(PROMPT_MARKS);
+        // The terminal can show what was typed, before the exporter hides it. Only that line goes:
+        // blanking the password everywhere would also hide it in "the password was incorrect", and
+        // a gap in a known path would give it away.
+        let typed = words == password.trim_matches(PROMPT_MARKS);
+        if !words.is_empty() && !typed && !line.contains(PASSWORD_PROMPT) {
+            emit_output("stdout", line);
+            text.push_str(line);
             text.push('\n');
         }
     };
@@ -240,30 +245,46 @@ impl Screen {
 }
 
 const PRIVATE_PREFIX: &str = "chatexportmate-private-";
+const LOCK_FILE: &str = "in-use.lock";
 
-struct PrivateTempFolder(PathBuf);
+struct PrivateTempFolder {
+    path: PathBuf,
+    /// Held while the folder is in use. The system lets go of it after a crash or a power cut.
+    lock: Option<File>,
+}
 
 impl PrivateTempFolder {
     fn create() -> Result<Self, String> {
-        let path = env::temp_dir().join(format!(
+        remove_forgotten_folders();
+        Self::create_in(&env::temp_dir())
+    }
+
+    fn create_in(root: &Path) -> Result<Self, String> {
+        let path = root.join(format!(
             "{PRIVATE_PREFIX}{}-{}",
             std::process::id(),
             timestamp_millis()
         ));
         fs::create_dir_all(&path).map_err(to_string)?;
-        Ok(Self(path))
+        let lock = File::create(path.join(LOCK_FILE)).map_err(to_string)?;
+        lock.try_lock().map_err(to_string)?;
+        Ok(Self {
+            path,
+            lock: Some(lock),
+        })
     }
 
     fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
 impl Drop for PrivateTempFolder {
     fn drop(&mut self) {
+        drop(self.lock.take());
         // Windows can hold a file for a moment after the program using it was stopped.
         for _ in 0..20 {
-            if fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+            if fs::remove_dir_all(&self.path).is_ok() || !self.path.exists() {
                 return;
             }
             thread::sleep(POLL_INTERVAL);
@@ -271,27 +292,32 @@ impl Drop for PrivateTempFolder {
     }
 }
 
-/// Removes folders left by a crash or a power cut. Recent ones may belong to a running export.
+/// Removes the readable messages that a crash or a power cut left behind.
 pub fn remove_forgotten_folders() {
     remove_forgotten(&env::temp_dir());
 }
 
 fn remove_forgotten(root: &Path) {
-    let a_day_ago = SystemTime::now() - Duration::from_secs(24 * 60 * 60);
     let entries = fs::read_dir(root).into_iter().flatten().flatten();
     for entry in entries {
         let ours = entry
             .file_name()
             .to_string_lossy()
             .starts_with(PRIVATE_PREFIX);
-        let old = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .is_ok_and(|modified| modified < a_day_ago);
-        if ours && old {
+        if ours && is_forgotten(&entry.path()) {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
+}
+
+/// A running export, in this app or another copy of it, holds the lock.
+fn is_forgotten(folder: &Path) -> bool {
+    File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(folder.join(LOCK_FILE))
+        .is_ok_and(|lock| lock.try_lock().is_ok())
 }
 
 #[cfg(test)]
@@ -299,40 +325,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_old_folders_of_this_app_are_forgotten() {
+    fn only_folders_nobody_uses_are_forgotten() {
         let root = crate::support::test_support::TempFolder::new("forgotten");
-        let two_days_ago = SystemTime::now() - Duration::from_secs(48 * 60 * 60);
-        let folder = |name: &str, old: bool| {
+        let folder = |name: &str| {
             let path = root.join(name);
             fs::create_dir_all(&path).unwrap();
             fs::write(path.join("crabapple-sms.db"), "messages").unwrap();
-            if old {
-                set_modified(&path, two_days_ago);
-            }
             path
         };
-        let forgotten = folder(&format!("{PRIVATE_PREFIX}1-1"), true);
-        let running = folder(&format!("{PRIVATE_PREFIX}2-2"), false);
-        let unrelated = folder("someone-else", true);
+        let crashed = folder(&format!("{PRIVATE_PREFIX}1-1"));
+        fs::write(crashed.join(LOCK_FILE), "").unwrap();
+        let without_lock = folder(&format!("{PRIVATE_PREFIX}2-2"));
+        let unrelated = folder("someone-else");
+        let running = PrivateTempFolder::create_in(&root).unwrap();
 
         remove_forgotten(&root);
 
-        assert!(!forgotten.exists());
-        assert!(running.exists());
+        assert!(!crashed.exists());
+        assert!(!without_lock.exists());
         assert!(unrelated.exists());
-    }
+        assert!(running.path().exists());
 
-    fn set_modified(folder: &Path, time: SystemTime) {
-        let mut options = fs::OpenOptions::new();
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            // A folder only opens with this flag, FILE_FLAG_BACKUP_SEMANTICS.
-            options.write(true).custom_flags(0x0200_0000);
-        }
-        #[cfg(not(windows))]
-        options.read(true);
-        options.open(folder).unwrap().set_modified(time).unwrap();
+        let path = running.path().to_path_buf();
+        drop(running);
+        assert!(!path.exists());
     }
 
     #[test]
@@ -373,12 +389,12 @@ mod tests {
         #[cfg(windows)]
         let (program, script) = (
             "powershell",
-            "if ([Console]::IsInputRedirected) { 'no terminal'; exit 3 }; 'Enter password (input hidden):'; $typed = [Console]::ReadLine(); if ($typed -eq 'opensesame') { \"right $typed\"; \"temp $env:TEMP\" } else { exit 4 }",
+            "if ([Console]::IsInputRedirected) { 'no terminal'; exit 3 }; 'Enter password (input hidden):'; $typed = [Console]::ReadLine(); if ($typed -eq 'opensesame') { 'The opensesame password works'; \"temp $env:TEMP\" } else { exit 4 }",
         );
         #[cfg(not(windows))]
         let (program, script) = (
             "sh",
-            "[ -t 0 ] || { echo 'no terminal'; exit 3; }; echo 'Enter password (input hidden):'; read typed; [ \"$typed\" = opensesame ] || exit 4; echo \"right $typed\"; echo \"temp $TMPDIR\"",
+            "[ -t 0 ] || { echo 'no terminal'; exit 3; }; echo 'Enter password (input hidden):'; read typed; [ \"$typed\" = opensesame ] || exit 4; echo 'The opensesame password works'; echo \"temp $TMPDIR\"",
         );
         let flag = if cfg!(windows) { "-Command" } else { "-c" };
         let mut emitted = Vec::new();
@@ -392,13 +408,14 @@ mod tests {
         );
 
         assert!(output.success, "{}", output.stdout);
+        let lines = output.stdout.lines().collect::<Vec<_>>();
         assert!(
-            output.stdout.contains("right [REDACTED]"),
-            "{}",
-            output.stdout
+            lines.contains(&"The opensesame password works"),
+            "{lines:?}"
         );
-        assert!(!output.stdout.contains("opensesame"));
-        assert!(!emitted.join("\n").contains("opensesame"));
+        for shown in [&lines, &emitted.iter().map(String::as_str).collect()] {
+            assert!(!shown.iter().any(|line| line.trim() == "opensesame"));
+        }
         let temp = output
             .stdout
             .lines()

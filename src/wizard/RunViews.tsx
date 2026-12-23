@@ -77,13 +77,10 @@ export function StoppedView({
   onOpenPath: (path: string) => void;
   outcome: Extract<RunOutcome, { kind: "stopped" }>;
 }) {
-  return (
-    <PathRow
-      fileManager={fileManager}
-      onOpen={() => onOpenPath(outcome.outputPath)}
-      path={outcome.outputPath}
-    />
-  );
+  const { outputPath } = outcome;
+  return outputPath ? (
+    <PathRow fileManager={fileManager} onOpen={() => onOpenPath(outputPath)} path={outputPath} />
+  ) : null;
 }
 
 export function FailedView({

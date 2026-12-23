@@ -113,7 +113,7 @@ The managed exporter flow is:
 
 Earlier managed versions stay available in the **Export tool** panel and can be switched back to after the app verifies them.
 
-If you already have `imessage-exporter`, use **Use an imessage-exporter you already have** in the same panel. ChatExportMate verifies it with `--version`, remembers the path locally, and uses it when no managed version is active.
+If you already have `imessage-exporter`, use **Use an imessage-exporter you already have** in the same panel. ChatExportMate verifies it with `--version`, remembers the path locally, and uses it until you install or switch to a managed version.
 
 ## Local Export Preferences
 
@@ -144,13 +144,13 @@ A `Backup` folder that was moved and replaced with a junction or symlink is foll
 
 Treat backup folders as sensitive: do not upload them or share their contents when asking for support. Apple's own guide: <https://support.apple.com/en-us/108967>.
 
-On a Mac, reading Messages directly needs Full Disk Access in **System Settings > Privacy & Security > Full Disk Access**, then a restart of the app.
+On a Mac, reading Messages directly needs Full Disk Access in **System Settings > Privacy & Security > Full Disk Access**, then a restart of the app. The app hasn't been tested on a Mac yet.
 
 ### Encrypted backups
 
 The app can tell when a backup is encrypted and asks for its password on **Save**. The password is used for that export only. It is not saved, logged, added to support bundles or passed as a command-line argument. Finance CSV unlocks the backup inside the app and keeps the decrypted Messages database in memory; it is never written to a temporary file.
 
-The other formats are made by `imessage-exporter`. The app types the password into its prompt in a hidden terminal. While it runs, `imessage-exporter` keeps a decrypted copy of the messages in a temporary folder made for that export. The app deletes the folder when the export finishes, fails or is stopped. If the computer loses power midway, the app removes the leftovers the next time it opens, once they are a day old.
+The other formats are made by `imessage-exporter`. The app types the password into its prompt in a hidden terminal. While it runs, `imessage-exporter` keeps a decrypted copy of the messages in a temporary folder made for that export. The app deletes the folder when the export finishes, fails or is stopped. If the app crashes or the computer loses power midway, the leftovers are removed the next time the app opens.
 
 ### Formats
 

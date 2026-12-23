@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::{
     ffi::OsStr,
     io::{BufRead, BufReader, Read},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::mpsc::{self, RecvTimeoutError},
     thread,
     time::Duration,
@@ -108,6 +108,13 @@ pub fn run_process(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // A group of its own, so `stop_with_helpers` can find everything it starts.
+        command.process_group(0);
+    }
+
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -133,11 +140,17 @@ pub fn run_process(
     loop {
         if !stopped && cancel.is_cancelled() {
             stopped = true;
-            let _ = child.kill();
+            stop_with_helpers(&mut child);
         }
 
         let chunk = match receiver.recv_timeout(CANCEL_POLL_INTERVAL) {
             Ok(chunk) => chunk,
+            // A helper that got away can keep the output open. Don't wait for it.
+            Err(RecvTimeoutError::Timeout)
+                if stopped && matches!(child.try_wait(), Ok(Some(_))) =>
+            {
+                break
+            }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
         };
@@ -184,11 +197,30 @@ pub fn run_process(
     }
 }
 
-pub fn redact(text: &str, secret: Option<&str>) -> String {
-    match secret.filter(|secret| !secret.is_empty()) {
-        Some(secret) => text.replace(secret, "[REDACTED]"),
-        None => text.to_string(),
-    }
+/// Stops a program and everything it started. The exporter runs other programs to convert photos
+/// and videos, and those would carry on without it.
+fn stop_with_helpers(child: &mut Child) {
+    let id = child.id();
+    #[cfg(windows)]
+    let mut stopper = {
+        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let program = std::path::Path::new(&windows).join("System32\\taskkill.exe");
+        let mut command = background_command(program);
+        command.args(["/F", "/T", "/PID", &id.to_string()]);
+        command
+    };
+    #[cfg(not(windows))]
+    let mut stopper = {
+        let mut command = background_command("/bin/kill");
+        command.args(["-KILL", &format!("-{id}")]);
+        command
+    };
+    let _ = stopper
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
 }
 
 fn push_line(text: &mut String, line: &str) {
@@ -255,18 +287,6 @@ mod tests {
     }
 
     #[test]
-    fn redact_removes_exact_secret_values() {
-        let secret = "correct horse battery staple";
-
-        assert_eq!(
-            redact("password was correct horse battery staple", Some(secret)),
-            "password was [REDACTED]"
-        );
-        assert_eq!(redact("nothing to hide", Some("")), "nothing to hide");
-        assert_eq!(redact("nothing to hide", None), "nothing to hide");
-    }
-
-    #[test]
     fn output_is_returned_and_emitted_line_by_line() {
         let (executable, args) = shell(
             "Write-Output 'first'; [Console]::Error.WriteLine('second')",
@@ -306,6 +326,54 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(20));
         assert!(!output.success);
         assert!(output.stderr.contains(CANCELLED_MESSAGE));
+    }
+
+    #[test]
+    fn cancelling_also_stops_the_programs_it_started() {
+        let root = crate::support::test_support::TempFolder::new("helpers");
+        let started = root.join("started");
+        let finished = root.join("finished");
+        let helper = if cfg!(windows) {
+            format!(
+                "Set-Content '{}' 1; Start-Sleep -Seconds 3; Set-Content '{}' 1",
+                started.display(),
+                finished.display()
+            )
+        } else {
+            format!(
+                "touch '{}'; sleep 3; touch '{}'",
+                started.display(),
+                finished.display()
+            )
+        };
+        let (executable, args) = if cfg!(windows) {
+            ("cmd.exe", ["/C", "powershell", "-NoProfile", "-Command"])
+        } else {
+            ("sh", ["-c", "sh -c \"$1\"; true", "sh", ""])
+        };
+        let args = args
+            .into_iter()
+            .filter(|arg| !arg.is_empty())
+            .map(str::to_string)
+            .chain([helper])
+            .collect::<Vec<_>>();
+        let cancel = CancelFlag::default();
+        let canceller = cancel.clone();
+        let waiting_for = started.clone();
+        let stopped_at = thread::spawn(move || {
+            while !waiting_for.exists() {
+                thread::sleep(Duration::from_millis(20));
+            }
+            canceller.cancel();
+            Instant::now()
+        });
+
+        run_process(executable, &args, &cancel, |_, _| {});
+        let took = stopped_at.join().unwrap().elapsed();
+        thread::sleep(Duration::from_millis(3500).saturating_sub(took));
+
+        assert!(took < Duration::from_millis(2500), "waited {took:?}");
+        assert!(!finished.exists(), "the helper carried on");
     }
 
     fn shell(powershell: &str, posix: &str) -> (String, Vec<String>) {

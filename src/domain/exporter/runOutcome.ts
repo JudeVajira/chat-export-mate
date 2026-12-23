@@ -1,5 +1,5 @@
-import { forAllDates, nothingMatched, translateExporterError, type FriendlyError } from "./errors";
-import type { DateRange, ExportRunResult } from "./types";
+import { forAnswers, nothingMatched, translateExporterError, type FriendlyError } from "./errors";
+import type { ExportOptions, ExportRunResult } from "./types";
 
 export type RunOutcome =
   | {
@@ -13,13 +13,17 @@ export type RunOutcome =
       conversationCount: number | null;
       heicCount: number;
     }
-  | { kind: "stopped"; outputPath: string }
+  /** `outputPath` is empty when it was stopped before anything could be written. */
+  | { kind: "stopped"; outputPath: string | null }
   | { kind: "failed"; error: FriendlyError; logPath?: string };
 
-export function describeRun(result: ExportRunResult, dateRange: DateRange): RunOutcome {
+export function describeRun(
+  result: ExportRunResult,
+  options: Pick<ExportOptions, "conversationFilter" | "csvLayout" | "dateRange" | "format">,
+): RunOutcome {
   const failed = (error: FriendlyError): RunOutcome => ({
     kind: "failed",
-    error: dateRange === "all" ? forAllDates(error) : error,
+    error: forAnswers(error, options),
     logPath: result.logPath,
   });
 
@@ -28,9 +32,11 @@ export function describeRun(result: ExportRunResult, dateRange: DateRange): RunO
   }
 
   if (result.success) {
+    const perSender = options.format === "csv" && options.csvLayout === "spenlioBySender";
     return {
       kind: "saved",
-      outputPath: result.outputPath,
+      // These files have a folder of their own. An older combined file may sit next to it.
+      outputPath: (perSender && result.csvPath) || result.outputPath,
       logPath: result.logPath,
       seconds: secondsBetween(result.startedAt, result.completedAt),
       rowCount: result.rowCount ?? null,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { buildDiagnosticCommand } from "../domain/exporter/commandBuilder";
 import { defaultExecutablePath } from "../domain/exporter/defaults";
 import { translateExporterError } from "../domain/exporter/errors";
@@ -30,6 +30,11 @@ export interface ToolMessage {
   tone: "good" | "bad";
   text: string;
   details?: string;
+}
+
+/** What a button in a panel led to. */
+export interface ToolOutcome extends ToolMessage {
+  task: ToolTask;
 }
 
 /** What to try when a button in the panel doesn't work. The cause is shown underneath. */
@@ -65,7 +70,7 @@ export function useExporterTool({
   const [managed, setManaged] = useState(emptyState);
   const [release, setRelease] = useState<ExporterRelease | null>(null);
   const [task, setTask] = useState<ToolTask | null>(null);
-  const [message, setMessage] = useState<ToolMessage | null>(null);
+  const [message, setMessage] = useState<ToolOutcome | null>(null);
   const active = enabled && snapshot !== null;
 
   useEffect(() => {
@@ -83,9 +88,11 @@ export function useExporterTool({
     setTask(name);
     setMessage(null);
     try {
-      setMessage(await work());
+      const outcome = await work();
+      setMessage(outcome && { ...outcome, task: name });
     } catch (error) {
       setMessage({
+        task: name,
         tone: "bad",
         text: whatToDo[name],
         details: error instanceof Error ? error.message : String(error),
@@ -101,13 +108,23 @@ export function useExporterTool({
     return found;
   }, []);
 
-  /** Downloads and checks the tool. Rejects when that fails, so an export can explain why. */
-  const install = useCallback(async () => {
-    const result = await installLatestExporter();
-    setRelease(result.release);
-    setProbe(result.probe);
-    setManaged(result.state);
-    return result.probe;
+  /**
+   * Downloads and checks the tool. Rejects when that fails, so an export can explain why. Asking
+   * again while it is busy, such as after stopping an export, waits for the same download.
+   */
+  const installing = useRef<Promise<ExporterProbe> | null>(null);
+  const install = useCallback(() => {
+    installing.current ??= installLatestExporter()
+      .then((result) => {
+        setRelease(result.release);
+        setProbe(result.probe);
+        setManaged(result.state);
+        return result.probe;
+      })
+      .finally(() => {
+        installing.current = null;
+      });
+    return installing.current;
   }, []);
 
   return {

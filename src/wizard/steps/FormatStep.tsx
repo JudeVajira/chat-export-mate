@@ -12,6 +12,7 @@ import type {
 } from "../../domain/exporter/types";
 import { Choice, ChoiceGroup } from "../../ui/Choice";
 import { More } from "../../ui/More";
+import { PathRow } from "../../ui/PathRow";
 import { leave, settle } from "../../ui/motion";
 
 const formats: Array<{ value: ExportFormat; label: string; detail: string }> = [
@@ -41,15 +42,17 @@ const copyMethods: Array<{ value: AttachmentCopyMethod; label: string }> = [
   { value: "disabled", label: "Leave them out" },
 ];
 
-export function FormatStep({
-  onPickAttachments,
-  options,
-  update,
-}: {
+interface FormatStepProps {
+  fileManager: string;
+  onOpenPath: (path: string) => void;
   onPickAttachments: () => void;
   options: ExportOptions;
   update: (changes: Partial<ExportOptions>) => void;
-}) {
+}
+
+export function FormatStep(props: FormatStepProps) {
+  const { options, update } = props;
+
   return (
     <>
       <ChoiceGroup label="Format">
@@ -81,9 +84,7 @@ export function FormatStep({
         ) : null}
       </AnimatePresence>
 
-      {!usesStructuredCsvExport(options) ? (
-        <FormatOptions onPickAttachments={onPickAttachments} options={options} update={update} />
-      ) : null}
+      {!usesStructuredCsvExport(options) ? <FormatOptions {...props} /> : null}
     </>
   );
 }
@@ -117,15 +118,14 @@ export function CsvLayouts({
 type Signature = "me" | "name" | "number";
 
 function FormatOptions({
+  fileManager,
+  onOpenPath,
   onPickAttachments,
   options,
   update,
-}: {
-  onPickAttachments: () => void;
-  options: ExportOptions;
-  update: (changes: Partial<ExportOptions>) => void;
-}) {
+}: FormatStepProps) {
   const copiesFiles = options.format !== "csv";
+  const movedPhotos = copiesFiles && options.platform === "macOS" ? options.attachmentRoot : "";
   const [naming, setNaming] = useState(Boolean(options.customName));
   const signature: Signature = options.useCallerId
     ? "number"
@@ -145,6 +145,7 @@ function FormatOptions({
     <More
       changed={[
         copiesFiles && options.copyMethod === "disabled" ? "no photos" : "",
+        movedPhotos ? "photos from another folder" : "",
         options.customName ? `signed “${options.customName}”` : "",
         options.useCallerId ? "signed with your number" : "",
         options.format === "html" && options.noLazyImages ? "ready to print" : "",
@@ -205,10 +206,26 @@ function FormatOptions({
         </label>
       ) : null}
 
-      {copiesFiles && options.platform === "macOS" ? (
+      {movedPhotos ? (
+        <div className="field">
+          <span>Folder with the photos and files</span>
+          <PathRow fileManager={fileManager} onOpen={() => onOpenPath(movedPhotos)} path={movedPhotos}>
+            <button className="link-button" onClick={onPickAttachments} type="button">
+              Change
+            </button>
+            <button
+              className="link-button"
+              onClick={() => update({ attachmentRoot: "" })}
+              type="button"
+            >
+              Use the normal folder
+            </button>
+          </PathRow>
+        </div>
+      ) : copiesFiles && options.platform === "macOS" ? (
         <button className="soft-button" onClick={onPickAttachments} type="button">
           <FolderSearch aria-hidden="true" />
-          {options.attachmentRoot ? "Attachments folder chosen" : "Attachments were moved"}
+          Photos were moved to another folder
         </button>
       ) : null}
     </More>

@@ -4,6 +4,7 @@ import {
   getInstallActionLabel,
   isCustomExporterProbe,
 } from "../domain/exporter/manager";
+import type { ReactNode } from "react";
 import type { ExportOptions } from "../domain/exporter/types";
 import type { ExporterTool, ToolTask } from "../hooks/useExporterTool";
 import { Overlay } from "../ui/Overlay";
@@ -20,6 +21,7 @@ const working: Record<ToolTask, string> = {
 
 export function ToolPanel({
   fileManager,
+  notices,
   onClose,
   onOpenPath,
   open,
@@ -27,6 +29,7 @@ export function ToolPanel({
   tool,
 }: {
   fileManager: string;
+  notices: ReactNode;
   onClose: () => void;
   onOpenPath: (path: string) => void;
   open: boolean;
@@ -40,6 +43,7 @@ export function ToolPanel({
   return (
     <Overlay
       kind="drawer"
+      notices={notices}
       lead="imessage-exporter writes the web pages, plain text and full spreadsheet. The Spenlio layouts don't use it."
       onClose={onClose}
       open={open}
@@ -87,7 +91,7 @@ export function ToolPanel({
         </div>
         <div aria-live="polite">
           {task ? <p className="quiet-note">{working[task]}</p> : null}
-          {!task && message ? (
+          {!task && message && message.task !== "bundle" ? (
             <div className={message.tone === "bad" ? "problem" : "good-news"}>
               <p>{message.text}</p>
               {message.details ? <pre>{message.details}</pre> : null}

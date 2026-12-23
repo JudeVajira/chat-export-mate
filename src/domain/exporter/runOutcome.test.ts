@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { defaultExportOptions } from "./defaults";
 import { describeRun, describeSeconds, secondsBetween } from "./runOutcome";
-import type { ExportRunResult } from "./types";
+import type { ExportOptions, ExportRunResult } from "./types";
 
 const result: ExportRunResult = {
   command: "imessage-exporter -f html",
@@ -15,10 +16,14 @@ const result: ExportRunResult = {
   outputPath: "C:/out",
 };
 
+function asked(options: Partial<ExportOptions> = {}) {
+  return { ...defaultExportOptions, ...options };
+}
+
 describe("run outcomes", () => {
   it("reports what was saved", () => {
     const counts = { rowCount: 12, fileCount: 1, senderCount: 4 };
-    expect(describeRun({ ...result, ...counts, conversationCount: 3, heicCount: 7 }, "all")).toEqual({
+    expect(describeRun({ ...result, ...counts, conversationCount: 3, heicCount: 7 }, asked())).toEqual({
       kind: "saved",
       outputPath: "C:/out",
       logPath: "C:/logs/run.log",
@@ -32,7 +37,7 @@ describe("run outcomes", () => {
   });
 
   it("doesn't claim success when the export tool found nothing", () => {
-    expect(describeRun({ ...result, conversationCount: 0 }, "lastMonth")).toMatchObject({
+    expect(describeRun({ ...result, conversationCount: 0 }, asked({ dateRange: "lastMonth" }))).toMatchObject({
       kind: "failed",
       error: { title: "No messages in these dates", recovery: "range" },
     });
@@ -47,26 +52,53 @@ describe("run outcomes", () => {
     };
 
     for (const run of [empty, noTexts]) {
-      expect(describeRun(run, "all")).toMatchObject({ error: { recovery: "source" } });
-      expect(describeRun(run, "custom")).toMatchObject({ error: { recovery: "range" } });
+      expect(describeRun(run, asked())).toMatchObject({ error: { recovery: "source" } });
+      expect(describeRun(run, asked({ dateRange: "custom" }))).toMatchObject({ error: { recovery: "range" } });
     }
+  });
+
+  it("points at the name when someone asked for one, not at the backup or the dates", () => {
+    const noTexts = {
+      ...result,
+      success: false,
+      stderr: "No named business-sender SMS messages were found.",
+    };
+
+    for (const dateRange of ["all", "custom"] as const) {
+      for (const run of [{ ...result, conversationCount: 0 }, noTexts]) {
+        const outcome = describeRun(run, asked({ conversationFilter: "Mum", dateRange }));
+        expect(outcome).toMatchObject({ error: { recovery: "person" } });
+        expect(JSON.stringify(outcome)).toContain("“Mum”");
+      }
+    }
+  });
+
+  it("shows the folder that holds the files for each sender", () => {
+    const run = { ...result, csvPath: "C:/out/spenlio-sms-export-by-sender" };
+
+    expect(
+      describeRun(run, asked({ format: "csv", csvLayout: "spenlioBySender" })),
+    ).toMatchObject({ outputPath: "C:/out/spenlio-sms-export-by-sender" });
+    expect(
+      describeRun(run, asked({ format: "csv", csvLayout: "spenlioCombined" })),
+    ).toMatchObject({ outputPath: "C:/out" });
   });
 
   it("doesn't call a stopped run a failure", () => {
     expect(
-      describeRun({ ...result, success: false, cancelled: true, stderr: "terminated" }, "all"),
+      describeRun({ ...result, success: false, cancelled: true, stderr: "terminated" }, asked()),
     ).toEqual({ kind: "stopped", outputPath: "C:/out" });
   });
 
   it("explains a failure from whichever stream has the details", () => {
     const failed = { ...result, success: false, exitCode: 1 };
 
-    expect(describeRun({ ...failed, stderr: "invalid password" }, "all")).toMatchObject({
+    expect(describeRun({ ...failed, stderr: "invalid password" }, asked())).toMatchObject({
       kind: "failed",
       logPath: "C:/logs/run.log",
       error: { recovery: "password" },
     });
-    expect(describeRun({ ...failed, stdout: "Not enough free disk space" }, "all")).toMatchObject({
+    expect(describeRun({ ...failed, stdout: "Not enough free disk space" }, asked())).toMatchObject({
       error: { recovery: "space" },
     });
   });

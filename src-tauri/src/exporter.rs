@@ -352,11 +352,21 @@ fn active_managed_exporter_path(app: &AppHandle) -> Option<PathBuf> {
 
 fn custom_exporter_path(app: &AppHandle) -> Option<PathBuf> {
     let root = managed_exporter_root(app).ok()?;
-    fs::read_to_string(root.join(CUSTOM_EXPORTER_FILE))
+    let file = root.join(CUSTOM_EXPORTER_FILE);
+    if is_newer(&root.join(ACTIVE_VERSION_FILE), &file) {
+        return None;
+    }
+    fs::read_to_string(file)
         .ok()
         .map(|path| path.trim().to_string())
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
+}
+
+/// Earlier versions of this app kept a chosen file's path after a download replaced it.
+fn is_newer(file: &Path, other: &Path) -> bool {
+    let modified = |path: &Path| fs::metadata(path).and_then(|metadata| metadata.modified());
+    matches!((modified(file), modified(other)), (Ok(file), Ok(other)) if file > other)
 }
 
 fn managed_version_binary_path(root: &Path, version: &str) -> PathBuf {
@@ -832,6 +842,25 @@ mod tests {
 
         assert_eq!(payload.bytes, b"cached");
         assert_eq!(payload.status, "reused");
+    }
+
+    #[test]
+    fn the_tool_chosen_last_is_the_newer_file() {
+        let root = crate::support::test_support::TempFolder::new("chosen-last");
+        let (earlier, later) = (root.join("earlier"), root.join("later"));
+        fs::write(&earlier, "").unwrap();
+        fs::write(&later, "").unwrap();
+        let an_hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        fs::File::options()
+            .write(true)
+            .open(&earlier)
+            .unwrap()
+            .set_modified(an_hour_ago)
+            .unwrap();
+
+        assert!(is_newer(&later, &earlier));
+        assert!(!is_newer(&earlier, &later));
+        assert!(!is_newer(&root.join("missing"), &later));
     }
 
     #[test]

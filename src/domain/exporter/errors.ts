@@ -1,4 +1,5 @@
 import { withoutNotices } from "./processOutput";
+import type { ExportOptions } from "./types";
 
 /** What the main button on the problem page does. */
 export type Recovery =
@@ -9,6 +10,7 @@ export type Recovery =
   | "folder"
   | "space"
   | "photos"
+  | "attachments"
   | "tool"
   | "retry";
 
@@ -55,8 +57,34 @@ const noBusinessTexts: FriendlyError = {
   recovery: "range",
 };
 
-/** Wider dates can't help someone who already asked for everything. */
-export function forAllDates(error: FriendlyError): FriendlyError {
+/**
+ * Finding nothing has another cause depending on what was asked for. A name narrows everything
+ * down the most, and wider dates can't help someone who already asked for everything.
+ */
+export function forAnswers(
+  error: FriendlyError,
+  { conversationFilter, dateRange }: Pick<ExportOptions, "conversationFilter" | "dateRange">,
+): FriendlyError {
+  const name = conversationFilter?.trim();
+  if (name && (error.title === nothingMatched.title || error.title === noBusinessTexts.title)) {
+    const where = dateRange === "all" ? "in it" : "on the days you chose";
+    const only =
+      error.title === noBusinessTexts.title
+        ? " Spenlio files only have texts from businesses, like your bank."
+        : "";
+    return {
+      title: "Nothing with that name",
+      explanation: `The backup opened fine, but nothing ${where} goes with “${name}”.${only}`,
+      steps: [
+        "Press “Change the name”. Type another one, or empty the box to get everyone.",
+      ],
+      recovery: "person",
+    };
+  }
+  if (dateRange !== "all") {
+    return error;
+  }
+
   switch (error.title) {
     case nothingMatched.title:
       return {
@@ -89,6 +117,20 @@ const blockedTool: FriendlyError = {
   recovery: "retry",
 };
 
+const noRoomForTool: FriendlyError = {
+  title: "This computer's drive is full",
+  explanation: "The app needs a little room for its helper program, and there isn't enough left.",
+  steps: [
+    "Empty the Recycle Bin. On a Mac it's called the Bin or Trash.",
+    "Press “Try again”.",
+    "Still full? Ask whoever looks after this computer to make some room.",
+  ],
+  recovery: "retry",
+};
+
+const noSpace =
+  /not enough free disk|not enough space|disk space|insufficient space|disk full|no space left|os error (28|112)\b/i;
+
 /** The small helper program couldn't be fetched, or doesn't exist for this kind of computer. */
 export function toolProblem(cause: unknown, downloadable: boolean): FriendlyError {
   const rawDetails = cause instanceof Error ? cause.message : String(cause);
@@ -106,8 +148,12 @@ export function toolProblem(cause: unknown, downloadable: boolean): FriendlyErro
     };
   }
 
-  // The backend's words when the download arrived but the program would not run.
-  if (/could not be verified|virus/iu.test(rawDetails)) {
+  if (noSpace.test(rawDetails)) {
+    return { ...noRoomForTool, rawDetails };
+  }
+
+  // The backend's words when the download arrived but could not be stored or started.
+  if (/could not be verified|virus|access is denied|permission denied/iu.test(rawDetails)) {
     return { ...blockedTool, rawDetails };
   }
 
@@ -140,10 +186,52 @@ export function folderProblem(rawDetails: string): FriendlyError {
 
 type ErrorRule = { pattern: RegExp; error: Omit<FriendlyError, "rawDetails"> };
 
+const unreadableBackup: ErrorRule["error"] = {
+  title: "The backup couldn't be read",
+  explanation: "It may have been moved or deleted, or the phone is still copying to it.",
+  steps: [
+    "Is the phone still backing up? Wait until it has finished.",
+    "Is the backup on a USB drive? Plug it in.",
+    "Press “Choose a backup” and pick it again.",
+    "Is it gone? Press “How to make a new backup”.",
+  ],
+  recovery: "source",
+};
+
 const rules: ErrorRule[] = [
   {
     pattern: /could not start the export tool/i,
     error: blockedTool,
+  },
+  {
+    // It got its password after it was picked, so nobody was asked for one.
+    pattern: /backups need the backup password|no terminal available/i,
+    error: {
+      title: "This backup has a password",
+      explanation: "It only opens with that password. Nothing is broken, and nothing was saved.",
+      steps: [
+        "Press “Enter the password” and type it in the box.",
+        "Someone made it up when they turned on backups, so it can be different from the phone's passcode.",
+      ],
+      recovery: "password",
+    },
+  },
+  {
+    // The password is checked before this file, so the password was right.
+    pattern: /manifest\.db not found/i,
+    error: unreadableBackup,
+  },
+  {
+    pattern: /attachment-root/i,
+    error: {
+      title: "The photos folder has gone",
+      explanation: "The folder you picked for photos and files isn't there any more.",
+      steps: [
+        "Press “Use the normal folder”. The app tries again straight away.",
+        "Is your folder on a USB drive? Plug it in, press “Go back” and save again.",
+      ],
+      recovery: "attachments",
+    },
   },
   {
     pattern: /no named business-sender/i,
@@ -209,7 +297,7 @@ const rules: ErrorRule[] = [
       explanation:
         "Nothing is broken, and nothing was saved. This password was made up for the backup, so it can be different from the phone's passcode.",
       steps: [
-        "Press “Enter the password again”.",
+        "Press “Enter the password”.",
         "Press the eye beside the box to see what you type. Capital letters matter.",
         "Try older passwords too, or ask whoever set up the backup.",
       ],
@@ -217,21 +305,12 @@ const rules: ErrorRule[] = [
     },
   },
   {
-    pattern: /no such file|cannot find|not found|chat\.db|manifest/i,
-    error: {
-      title: "The backup couldn't be read",
-      explanation: "It may have been moved or deleted, or the phone is still copying to it.",
-      steps: [
-        "Is the phone still backing up? Wait until it has finished.",
-        "Is the backup on a USB drive? Plug it in.",
-        "Press “Choose a backup” and pick it again.",
-        "Is it gone? Press “How to make a new backup”.",
-      ],
-      recovery: "source",
-    },
+    pattern:
+      /no such file|cannot find|not found|does not exist at the specified path|chat\.db|manifest/i,
+    error: unreadableBackup,
   },
   {
-    pattern: /not enough free disk|not enough space|disk space|insufficient space|disk full|no space left|os error (28|112)\b/i,
+    pattern: noSpace,
     error: {
       title: "There isn't enough free space",
       explanation: "The drive you're saving to is too full for these messages.",
@@ -259,7 +338,7 @@ const rules: ErrorRule[] = [
 const fatal = /^\s*(unable to export|invalid configuration|invalid command line options):/gimu;
 
 export function translateExporterError(output: string): FriendlyError {
-  const details = withoutNotices(output) || output.trim();
+  const details = withoutNotices(output);
   // Photos that could not be copied are mentioned along the way and explain nothing.
   const reason = details.slice([...details.matchAll(fatal)].at(-1)?.index ?? 0);
   const rule = rules.find(({ pattern }) => pattern.test(reason));
@@ -276,6 +355,6 @@ export function translateExporterError(output: string): FriendlyError {
       ],
       recovery: "retry",
     }),
-    rawDetails: details || undefined,
+    rawDetails: details || output.trim() || undefined,
   };
 }

@@ -111,7 +111,8 @@ function coerceExportOptions(value: Record<string, unknown>): ExportOptions | nu
     startDate,
     endDate,
     conversationFilter: optionalString(value.conversationFilter),
-    customName: optionalString(value.customName),
+    // Earlier versions could save both, which the export tool refuses.
+    customName: value.useCallerId ? "" : optionalString(value.customName),
     csvLayout: normalizeCsvLayout(value.csvLayout),
     useCallerId: value.useCallerId,
     noLazyImages: value.noLazyImages,

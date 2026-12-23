@@ -4,7 +4,7 @@ use crate::{
     csv::{write_transcript_lines_csv, CsvExport},
     finance_csv::{export_finance_csv, FinanceCsvLayout, FinanceCsvRequest, MessageFilters},
     logs::{write_run_log, RunLog, RunLogKind},
-    process::{redact, run_process, OutputEvents, ProcessRunOutput},
+    process::{run_process, OutputEvents, ProcessRunOutput},
     runs::{ActiveRuns, CancelFlag},
     support::{has_extension, path_text, plural_suffix, resolve_path, timestamp_millis},
     terminal::run_with_password,
@@ -179,8 +179,6 @@ pub fn execute_export(
         Some(layout) => run_finance_export(&request, layout, &run.flag, &events),
         None => run_exporter(&request, &run.flag, &events),
     };
-    let stdout = redact(&output.stdout, request.backup_password());
-    let stderr = redact(&output.stderr, request.backup_password());
     let cancelled = run.flag.is_cancelled() && !output.success;
     let completed_at = timestamp_millis();
     let written = match finance_layout {
@@ -205,15 +203,15 @@ pub fn execute_export(
             csv_path: csv_path.as_deref(),
             format: request.requested_format.as_deref(),
             command: &command,
-            stdout: &stdout,
-            stderr: &stderr,
+            stdout: &output.stdout,
+            stderr: &output.stderr,
         },
     );
 
     Ok(ExportRunResult {
         command,
-        stdout: tail(stdout),
-        stderr: tail(stderr),
+        stdout: tail(output.stdout),
+        stderr: tail(output.stderr),
         exit_code: output.exit_code,
         success: output.success,
         cancelled,

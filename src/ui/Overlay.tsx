@@ -10,6 +10,7 @@ export function Overlay({
   footer,
   kind,
   lead,
+  notices,
   onClose,
   open,
   title,
@@ -18,6 +19,8 @@ export function Overlay({
   footer?: ReactNode;
   kind: "drawer" | "dialog";
   lead?: string;
+  /** While this is open, the rest of the page can't be read or clicked, notices included. */
+  notices?: ReactNode;
   onClose: () => void;
   open: boolean;
   title: string;
@@ -68,6 +71,7 @@ export function Overlay({
           {footer ? <footer className="overlay-footer">{footer}</footer> : null}
         </div>
       ) : null}
+      {notices}
     </dialog>
   );
 }

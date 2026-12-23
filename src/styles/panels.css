@@ -121,6 +121,10 @@
   font-size: 13px;
 }
 
+.overlay-footer > .soft-button {
+  flex: none;
+}
+
 .empty {
   color: var(--ink-soft);
 }
@@ -262,6 +266,11 @@
   gap: 8px;
   width: min(460px, 100vw - 40px);
   translate: -50% 0;
+}
+
+.overlay .toasts {
+  position: absolute;
+  width: min(460px, 100% - 40px);
 }
 
 .toast {

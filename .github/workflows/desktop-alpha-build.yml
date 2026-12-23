@@ -78,6 +78,9 @@ jobs:
       - name: Build ChatExportMate desktop bundle
         run: pnpm tauri build
 
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
       - name: Collect ChatExportMate installer and portable app
         shell: pwsh
         run: |
