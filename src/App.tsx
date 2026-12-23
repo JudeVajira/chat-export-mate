@@ -1,1216 +1,708 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, History, Info, MessageSquareText, Wrench } from "lucide-react";
-import "./App.css";
-import { AboutDialog } from "./components/AboutDialog";
-import { ActivityDrawer } from "./components/drawers/ActivityDrawer";
-import { ToolDrawer } from "./components/drawers/ToolDrawer";
-import { AdvancedOptions } from "./components/flow/AdvancedOptions";
-import { ArchivePreviewCard, type ExportStage } from "./components/flow/ArchivePreviewCard";
-import { DestinationCard } from "./components/flow/DestinationCard";
-import { FormatCard } from "./components/flow/FormatCard";
-import { SourceCard } from "./components/flow/SourceCard";
-import { OnboardingScreen } from "./components/OnboardingScreen";
-import { SourcePickerDialog } from "./components/SourcePickerDialog";
-import { ToastStack, type ToastLevel, type ToastMessage } from "./components/Toast";
-import { defaultExecutablePath, defaultExportOptions } from "./data/mockWorkspace";
+import { ArrowLeft, ArrowRight, CircleAlert, History, Info, Square, Wrench } from "lucide-react";
+import { AnimatePresence, LazyMotion, MotionConfig, domMax } from "motion/react";
+import { useMemo, useRef, useState } from "react";
+import { appEdition, appName, isSpenlioEdition } from "./appEdition";
+import { backupName } from "./domain/exporter/backups";
 import {
-  buildDiagnosticCommand,
-  buildExporterCommand,
+  issuesFor,
   usesStructuredCsvExport,
   validateExportOptions,
 } from "./domain/exporter/commandBuilder";
-import { buildDiagnostics } from "./domain/exporter/diagnostics";
-import { getInstallActionLabel } from "./domain/exporter/manager";
-import {
-  alignSourcePlatformToHost,
-  shouldShowMacSourceChoice,
-} from "./domain/exporter/platformDefaults";
-import {
-  normalizeLocalPathForDisplay,
-  normalizeOptionalLocalPathForDisplay,
-} from "./domain/exporter/paths";
-import { buildExportPreflightSummary } from "./domain/exporter/preflight";
-import {
-  appendProcessOutputEvent,
-  createProcessEventId,
-  isProcessOutputForRun,
-} from "./domain/exporter/processOutput";
-import {
-  detectRuntimeTarget,
-  isUpdateAvailable,
-  selectBestAsset,
-} from "./domain/exporter/release";
-import {
-  createRunBlockedSummary,
-  summarizeManagedActivationResult,
-  summarizeManagedInstallResult,
-  summarizeDiagnosticRunResult,
-  summarizeExportRunResult,
-} from "./domain/exporter/runResults";
-import type { RunSummary } from "./domain/exporter/runResults";
-import {
-  advanceRunProgress,
-  completeRunProgress,
-  failRunProgress,
-  startRunProgress,
-} from "./domain/exporter/runProgress";
-import type { RunProgress } from "./domain/exporter/runProgress";
-import { groupValidationIssues, validationMessagesFor } from "./domain/exporter/validation";
-import type {
-  ExportOptions,
-  ExportPlatform,
-  ExporterProbe,
-  ExporterRelease,
-  IphoneBackupCandidate,
-  ManagedExporterState,
-  OutputAccessCheck,
-  ProcessOutputEvent,
-  StoredLogDetail,
-  StoredLogEntry,
-  SystemSnapshot,
-} from "./domain/exporter/types";
-import {
-  activateManagedExporterVersion,
-  checkOutputAccess,
-  checkLatestExporterRelease,
-  clearCustomExporterPath,
-  createSupportBundle,
-  detectExporter,
-  executeExporter,
-  getExporterManagementState,
-  getSystemSnapshot,
-  getStoredLogDetail,
-  installLatestExporter,
-  listIphoneBackups,
-  listExporterLogs,
-  loadExportPreferences,
-  openLocalPath,
-  openOutputFolder,
-  runExporterDiagnostics,
-  saveExportPreferences,
-  selectAttachmentFolder,
-  selectBackupFolder,
-  selectDatabaseFile,
-  selectExporterBinary,
-  selectOutputFolder,
-  setCustomExporterPath,
-  subscribeToProcessOutput,
-} from "./services/tauriBridge";
-import {
-  appName,
-  appSubtitle,
-  applyEditionDefaults,
-  enforceEditionOptions,
-  isSpenlioEdition,
-} from "./appEdition";
-import {
-  applyExportPreferences,
-  createExportPreferences,
-} from "./domain/exporter/preferences";
+import { rollDateRange } from "./domain/exporter/dateRange";
+import type { FriendlyError } from "./domain/exporter/errors";
+import { fileManagerName, isMacHost } from "./domain/exporter/platformDefaults";
+import type { ExportOptions } from "./domain/exporter/types";
+import { useBackups } from "./hooks/useBackups";
+import { useExportOptions } from "./hooks/useExportOptions";
+import { useExportRun } from "./hooks/useExportRun";
+import { useExporterTool } from "./hooks/useExporterTool";
+import { useHistory } from "./hooks/useHistory";
+import { useOutputFolder } from "./hooks/useOutputFolder";
+import { useToasts } from "./hooks/useToasts";
+import { useWindowFocus } from "./hooks/useWindowFocus";
 import { hasCompletedOnboarding, markOnboardingComplete } from "./onboardingState";
+import { AboutDialog } from "./panels/AboutDialog";
+import { HistoryPanel } from "./panels/HistoryPanel";
+import { ToolPanel } from "./panels/ToolPanel";
+import {
+  openLocalPath,
+  selectAttachmentFolder,
+  selectDatabaseFile,
+  selectOutputFolder,
+} from "./services/tauriBridge";
+import { Stage } from "./stage/Stage";
+import type { StageView } from "./stage/scene";
+import { Toasts } from "./ui/Toasts";
+import {
+  FailedView,
+  RunningView,
+  SavedView,
+  StoppedView,
+  savedLead,
+  savedTitle,
+} from "./wizard/RunViews";
+import { formId, StepForm } from "./wizard/StepForm";
+import { StepTrail, type Flight } from "./wizard/StepTrail";
+import {
+  answerFor,
+  blockerFor,
+  landingStep,
+  stepsFor,
+  type StepFacts,
+  type StepId,
+} from "./wizard/steps";
+import { FormatStep } from "./wizard/steps/FormatStep";
+import { RangeStep } from "./wizard/steps/RangeStep";
+import { SaveStep } from "./wizard/steps/SaveStep";
+import { SourceStep } from "./wizard/steps/SourceStep";
 
-const editionDefaultExportOptions = applyEditionDefaults(defaultExportOptions);
+const steps = stepsFor(appEdition);
 
-function App() {
-  const [onboarded, setOnboarded] = useState(hasCompletedOnboarding);
-  const [options, setOptions] = useState(editionDefaultExportOptions);
-  const [backupPassword, setBackupPassword] = useState("");
-  const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
-  const [activityOpen, setActivityOpen] = useState(false);
-  const [toolDrawerOpen, setToolDrawerOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const [exportStage, setExportStage] = useState<ExportStage>("configure");
-  const [checkingRelease, setCheckingRelease] = useState(false);
-  const [installingExporter, setInstallingExporter] = useState(false);
-  const [checkingOutputAccess, setCheckingOutputAccess] = useState(false);
-  const [runningDiagnostics, setRunningDiagnostics] = useState(false);
-  const [activatingManagedVersion, setActivatingManagedVersion] = useState<string | null>(null);
-  const [selectingCustomExporter, setSelectingCustomExporter] = useState(false);
-  const [clearingCustomExporter, setClearingCustomExporter] = useState(false);
-  const [creatingSupportBundle, setCreatingSupportBundle] = useState(false);
-  const [loadingStoredLogs, setLoadingStoredLogs] = useState(false);
-  const [loadingLogDetail, setLoadingLogDetail] = useState(false);
-  const [loadingBackupCandidates, setLoadingBackupCandidates] = useState(false);
-  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
-  const [release, setRelease] = useState<ExporterRelease | null>(null);
-  const [managedState, setManagedState] = useState<ManagedExporterState>({
-    installRoot: "",
-    activePath: null,
-    activeVersion: null,
-    installedVersions: [],
-    error: "Managed exporter store has not been checked yet.",
+const questions: Record<StepId, { title: string; lead?: string }> = {
+  source: {
+    title: "Where are your messages?",
+    lead: "This app reads a backup: a copy of what's on the iPhone, kept on this computer.",
+  },
+  format: { title: "How do you want to read them?" },
+  range: { title: "How far back?" },
+  save: {
+    title: isSpenlioEdition ? "Where should the file go?" : "Where should they go?",
+  },
+};
+
+/** A button that puts something right. */
+interface Fix {
+  label: string;
+  /** Tells people what this button is for, when the instructions don't. */
+  hint?: string;
+  run: () => void;
+}
+
+type Panel = "history" | "tool" | "about" | null;
+
+export default function App() {
+  const { dismiss, notify, toasts } = useToasts();
+  const { options, snapshot, update } = useExportOptions(notify);
+  const ready = snapshot !== null;
+  const backups = useBackups({ options, update, ready, notify });
+  const folder = useOutputFolder(options, ready);
+  const tool = useExporterTool({ enabled: !isSpenlioEdition, snapshot });
+  const [password, setPassword] = useState("");
+  const [panel, setPanel] = useState<Panel>(null);
+  const history = useHistory(panel === "history", notify);
+  const run = useExportRun({
+    options,
+    password,
+    tool,
+    checkFolder: folder.check,
+    onFinished: () => {
+      setPassword("");
+      folder.refresh();
+    },
   });
-  const [snapshot, setSnapshot] = useState<SystemSnapshot>({
-    os: "windows",
-    arch: "x64",
-    family: "preview",
-    default_exporter_name: "imessage-exporter.exe",
-  });
-  const [probe, setProbe] = useState<ExporterProbe>({
-    found: false,
-    path: null,
-    version: null,
-    raw_version_output: null,
-    error: "Exporter detection has not run yet.",
-    managed: false,
-    source: "initial",
-  });
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [storedLogs, setStoredLogs] = useState<StoredLogEntry[]>([]);
-  const [backupCandidates, setBackupCandidates] = useState<IphoneBackupCandidate[]>([]);
-  const [selectedLogDetail, setSelectedLogDetail] = useState<StoredLogDetail | null>(null);
-  const [exportSummary, setExportSummary] = useState<RunSummary | null>(null);
-  const [runProgress, setRunProgress] = useState<RunProgress | null>(null);
-  const [processOutputEvents, setProcessOutputEvents] = useState<ProcessOutputEvent[]>([]);
-  const [outputAccess, setOutputAccess] = useState<OutputAccessCheck>(
-    previewOutputAccess(editionDefaultExportOptions.outputPath),
-  );
-  const lastPreferenceSaveError = useRef<string | null>(null);
-  const activeProcessEventId = useRef<string | null>(null);
-  const toastId = useRef(0);
 
-  const executablePath = probe.path ?? defaultExecutablePath;
-  const structuredCsvExport = useMemo(() => usesStructuredCsvExport(options), [options]);
-  const diagnosticCommand = useMemo(
-    () => buildDiagnosticCommand(executablePath, options),
-    [executablePath, options],
-  );
-  const runtimeSecrets = useMemo(() => ({ backupPassword }), [backupPassword]);
-  const issues = useMemo(
-    () => validateExportOptions(executablePath, options, runtimeSecrets),
-    [executablePath, options, runtimeSecrets],
-  );
-  const issueMap = useMemo(() => groupValidationIssues(issues), [issues]);
-  const target = useMemo(() => detectRuntimeTarget(snapshot), [snapshot]);
-  const selectedAsset = useMemo(() => (release ? selectBestAsset(release, target) : null), [release, target]);
-  const diagnostics = useMemo(
-    () =>
-      buildDiagnostics(
-        snapshot,
-        probe,
-        release,
-        target,
-        executablePath,
-        options,
-        managedState,
-        outputAccess,
-        runtimeSecrets,
-      ),
-    [executablePath, managedState, options, outputAccess, probe, release, runtimeSecrets, snapshot, target],
-  );
-  const updateAvailable = release ? isUpdateAvailable(probe.version, release.version) : false;
-  const installActionLabel = getInstallActionLabel(probe, updateAvailable);
-  const preflightSansTool = useMemo(
-    () => buildExportPreflightSummary(diagnostics, false, false),
-    [diagnostics],
-  );
-  const fileManagerLabel = useMemo(() => getFileManagerLabel(snapshot), [snapshot]);
-  const selectedSourcePath = normalizeOptionalLocalPathForDisplay(options.databasePath).trim();
-  const selectedOutputPath =
-    outputAccess.path === options.outputPath
-      ? normalizeLocalPathForDisplay(outputAccess.resolvedPath || options.outputPath)
-      : normalizeLocalPathForDisplay(options.outputPath);
-  const showMacSourceChoice = !isSpenlioEdition && shouldShowMacSourceChoice(snapshot);
+  const [welcome, setWelcome] = useState(() => !hasCompletedOnboarding());
+  const [chosenStep, setChosenStep] = useState<StepId | null>(null);
+  const [furthest, setFurthest] = useState(0);
+  const [direction, setDirection] = useState(0);
+  const [flight, setFlight] = useState<Flight | null>(null);
+  const [nudge, setNudge] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
 
-  const toolInstallNeeded = !structuredCsvExport && !probe.found;
-  const canAutoInstallTool = Boolean(selectedAsset);
-  const canStartExport =
-    preflightSansTool.canRunExport && (!toolInstallNeeded || canAutoInstallTool);
-  const isPreviewHarness = snapshot.family === "browser-preview";
-  const startLabel = isSpenlioEdition ? "Create CSV" : "Export messages";
-  const commandPreview = useMemo(
-    () =>
-      structuredCsvExport ? null : buildExporterCommand(executablePath, options).displayCommand,
-    [executablePath, options, structuredCsvExport],
-  );
-  const nextAction = getNextAction({
-    canStartExport,
-    hasConfigIssues: issues.some(
-      (issue) => !["executablePath", "databasePath", "backupPassword"].includes(issue.field),
+  const facts: StepFacts = {
+    options,
+    backup: backups.selected,
+    folder: folder.access,
+    issues: useMemo(
+      () => validateExportOptions(tool.executablePath, options, { backupPassword: password }),
+      [options, password, tool.executablePath],
     ),
-    isPreviewHarness,
-    needsBackupPassword: validationMessagesFor(issueMap, "backupPassword").length > 0,
-    outputPathChosen: Boolean(selectedOutputPath),
-    outputWritable: outputAccess.writable,
-    sourceChosen: Boolean(selectedSourcePath),
-    toolUnavailable: toolInstallNeeded && !canAutoInstallTool,
+  };
+
+  // Wait for the saved choices, and for a saved backup to be found, before picking a first step.
+  // After the welcome page that is always the first question, even if answers were filled in.
+  const settled = ready && facts.backup.state !== "checking";
+  const landed = useRef<StepId | null>(null);
+  if (settled && !landed.current) {
+    landed.current = welcome ? steps[0] : landingStep(steps, facts);
+  }
+  const step = chosenStep ?? landed.current;
+  const position = step ? steps.indexOf(step) : 0;
+  const reach = Math.max(furthest, landed.current ? steps.indexOf(landed.current) : 0, position);
+  const reachable = steps.filter(
+    (_, index) =>
+      index <= reach && steps.slice(0, index).every((earlier) => blockerFor(earlier, facts) === null),
+  );
+
+  const outcome = run.phase.kind === "finished" ? run.phase.outcome : null;
+  const running = run.phase.kind === "running";
+  const fileManager = fileManagerName(snapshot);
+
+  // Someone may have made a backup, plugged in a drive or slept past midnight in the meantime.
+  useWindowFocus(() => {
+    if (!ready || welcome || run.phase.kind !== "idle") {
+      return;
+    }
+    update((current) => rollDateRange(current));
+    if (step === "source") {
+      void backups.refresh();
+    } else if (step === "save") {
+      folder.refresh();
+    }
   });
 
-  useEffect(() => {
-    document.title = appName;
-  }, []);
-
-  useEffect(() => {
-    void bootstrapWorkspace();
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-    let unsubscribe: (() => void) | null = null;
-
-    void subscribeToProcessOutput((event) => {
-      if (!isProcessOutputForRun(event, activeProcessEventId.current)) {
-        return;
-      }
-
-      setProcessOutputEvents((currentEvents) =>
-        appendProcessOutputEvent(currentEvents, event),
-      );
-    })
-      .then((nextUnsubscribe) => {
-        if (mounted) {
-          unsubscribe = nextUnsubscribe;
-          return;
-        }
-
-        nextUnsubscribe();
-      })
-      .catch(() => {
-        // Live output is a nicety; exports still work without it.
-      });
-
-    return () => {
-      mounted = false;
-      unsubscribe?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!preferencesLoaded) {
-      return undefined;
-    }
-
-    const timeout = window.setTimeout(() => {
-      setCheckingOutputAccess(true);
-      void refreshOutputAccess(options.outputPath).finally(() => setCheckingOutputAccess(false));
-    }, 350);
-
-    return () => window.clearTimeout(timeout);
-  }, [options.outputPath, preferencesLoaded]);
-
-  useEffect(() => {
-    if (!preferencesLoaded) {
-      return undefined;
-    }
-
-    const timeout = window.setTimeout(() => {
-      void persistExportPreferences();
-    }, 700);
-
-    return () => window.clearTimeout(timeout);
-  }, [options, preferencesLoaded]);
-
-  function notify(level: ToastLevel, message: string) {
-    const id = ++toastId.current;
-    setToasts((current) => [...current.slice(-2), { id, level, message }]);
-    window.setTimeout(() => dismissToast(id), 6500);
+  function open(next: StepId, from: Flight | null = null) {
+    const nextPosition = steps.indexOf(next);
+    setDirection(nextPosition >= position ? 1 : -1);
+    setFurthest(Math.max(reach, nextPosition));
+    setFlight(from);
+    setNudge(null);
+    setGuideOpen(false);
+    setChosenStep(next);
+    run.reset();
   }
 
-  function dismissToast(id: number) {
-    setToasts((current) => current.filter((toast) => toast.id !== id));
+  function showGuide() {
+    open("source");
+    setGuideOpen(true);
   }
 
-  async function bootstrapWorkspace() {
-    const startupSnapshot = await getSystemSnapshot();
-    setSnapshot(startupSnapshot);
-    const startupOptions = await restoreExportPreferences(startupSnapshot);
-    const healthCheckPromise = refreshHealthChecks(startupOptions.outputPath, startupSnapshot);
-    const releasePromise = refreshLatestRelease(false);
-    await Promise.all([
-      healthCheckPromise,
-      releasePromise,
-      refreshStoredLogs(false),
-      refreshIphoneBackups(false),
-    ]);
-    announceStartupReleaseStatus(await healthCheckPromise, await releasePromise);
-    setPreferencesLoaded(true);
-  }
-
-  async function restoreExportPreferences(
-    hostSnapshot: SystemSnapshot,
-  ): Promise<typeof editionDefaultExportOptions> {
-    try {
-      const preferences = await loadExportPreferences();
-      const restored = applyExportPreferences(editionDefaultExportOptions, false, preferences);
-      const alignedOptions = normalizeExportOptionPaths(enforceEditionOptions(
-        alignSourcePlatformToHost(restored.options, hostSnapshot),
-      ));
-      setOptions(alignedOptions);
-      return alignedOptions;
-    } catch (error) {
-      const alignedOptions = normalizeExportOptionPaths(enforceEditionOptions(
-        alignSourcePlatformToHost(editionDefaultExportOptions, hostSnapshot),
-      ));
-      setOptions(alignedOptions);
-      notify("warn", error instanceof Error ? error.message : "Could not restore your last settings.");
-      return alignedOptions;
-    }
-  }
-
-  async function persistExportPreferences() {
-    try {
-      await saveExportPreferences(createExportPreferences(options, false));
-      lastPreferenceSaveError.current = null;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not save your settings.";
-      if (lastPreferenceSaveError.current !== message) {
-        lastPreferenceSaveError.current = message;
-        notify("warn", message);
-      }
-    }
-  }
-
-  async function refreshHealthChecks(
-    outputPath = options.outputPath,
-    knownSnapshot?: SystemSnapshot,
-  ): Promise<ExporterProbe> {
-    const [nextSnapshot, nextProbe, nextManagedState, nextOutputAccess] = await Promise.all([
-      knownSnapshot ? Promise.resolve(knownSnapshot) : getSystemSnapshot(),
-      detectExporter(),
-      getExporterManagementState(),
-      checkOutputAccess(outputPath),
-    ]);
-    setSnapshot(nextSnapshot);
-    setProbe(nextProbe);
-    setManagedState(nextManagedState);
-    setOutputAccess(nextOutputAccess);
-    return nextProbe;
-  }
-
-  function announceStartupReleaseStatus(nextProbe: ExporterProbe, latest: ExporterRelease | null) {
-    if (isSpenlioEdition || !latest || !nextProbe.found) {
+  async function advance() {
+    if (!step) {
       return;
     }
 
-    if (isUpdateAvailable(nextProbe.version, latest.version)) {
-      notify("info", `A newer export tool (${latest.version}) is available in the Export tool panel.`);
-    }
-  }
-
-  async function runDiagnostics() {
-    setRunningDiagnostics(true);
-    clearProcessOutput();
-    let eventId: string | null = null;
-    let progress = startRunProgress("diagnostics");
-    setRunProgress(progress);
-    try {
-      progress = advanceRunProgress(progress, "refresh-checks");
-      setRunProgress(progress);
-      const nextProbe = await refreshHealthChecks();
-      if (!nextProbe.found) {
-        setRunProgress(
-          failRunProgress(
-            progress,
-            "refresh-checks",
-            "The check-up needs the export tool. Install it first, then run the check-up again.",
-          ),
-        );
-        notify("warn", "Install the export tool before running a full check-up.");
-        return;
-      }
-
-      progress = advanceRunProgress(progress, "run-diagnostics");
-      setRunProgress(progress);
-      eventId = startProcessOutput("diagnostic");
-      const result = await runExporterDiagnostics({
-        ...diagnosticCommand,
-        executablePath: nextProbe.path ?? diagnosticCommand.executablePath,
-        eventId,
-      });
-      progress = advanceRunProgress(progress, "save-log");
-      setRunProgress(progress);
-      const summary = summarizeDiagnosticRunResult(result);
-      setRunProgress(
-        result.success
-          ? completeRunProgress(progress, "Check-up finished. Details were saved to Activity.")
-          : failRunProgress(progress, "run-diagnostics", summary.detail),
-      );
-      notify(summary.level, summary.message);
-      await refreshStoredLogs(false);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "The check-up could not start.";
-      setRunProgress(failRunProgress(progress, "run-diagnostics", detail));
-      notify("error", detail);
-    } finally {
-      stopProcessOutput(eventId);
-      setRunningDiagnostics(false);
-    }
-  }
-
-  async function checkRelease() {
-    await refreshLatestRelease(true);
-  }
-
-  async function refreshLatestRelease(announce: boolean): Promise<ExporterRelease | null> {
-    setCheckingRelease(true);
-    try {
-      const latest = await checkLatestExporterRelease();
-      setRelease(latest);
-      if (announce) {
-        notify("info", `Latest export tool release: ${latest.version}.`);
-      }
-      return latest;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not check for a new version.";
-      if (announce) {
-        notify("error", message);
-      }
-      return null;
-    } finally {
-      setCheckingRelease(false);
-    }
-  }
-
-  async function installOrUpdateExporter(): Promise<ExporterProbe | null> {
-    setInstallingExporter(true);
-    clearProcessOutput();
-    let progress = startRunProgress("managed-install");
-    setRunProgress(progress);
-    try {
-      progress = advanceRunProgress(progress, "download");
-      setRunProgress(progress);
-      const result = await installLatestExporter();
-      progress = advanceRunProgress(progress, "verify");
-      setRunProgress(progress);
-      setRelease(result.release);
-      setProbe(result.probe);
-      setManagedState(result.state);
-      const summary = summarizeManagedInstallResult(result);
-      setRunProgress(completeRunProgress(progress, summary.detail));
-      notify(summary.level, summary.message);
-      return result.probe;
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "The export tool could not be installed.";
-      setRunProgress(failRunProgress(progress, "download", detail));
-      notify("error", detail);
-      return null;
-    } finally {
-      setInstallingExporter(false);
-    }
-  }
-
-  async function activateManagedVersion(version: string) {
-    setActivatingManagedVersion(version);
-    clearProcessOutput();
-    let progress = startRunProgress("managed-activation");
-    setRunProgress(progress);
-    try {
-      progress = advanceRunProgress(progress, "verify");
-      setRunProgress(progress);
-      const result = await activateManagedExporterVersion(version);
-      progress = advanceRunProgress(progress, "activate");
-      setRunProgress(progress);
-      setProbe(result.probe);
-      setManagedState(result.state);
-      const summary = summarizeManagedActivationResult(version, result);
-      setRunProgress(completeRunProgress(progress, summary.detail));
-      notify(summary.level, summary.message);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "Could not switch tool versions.";
-      setRunProgress(failRunProgress(progress, "verify", detail));
-      notify("error", detail);
-    } finally {
-      setActivatingManagedVersion(null);
-    }
-  }
-
-  async function selectExistingExporter() {
-    setSelectingCustomExporter(true);
-    try {
-      const selectedPath = await selectExporterBinary();
-      if (!selectedPath) {
-        return;
-      }
-
-      const nextProbe = await setCustomExporterPath(selectedPath);
-      setProbe(nextProbe);
-      notify(
-        "info",
-        `Using imessage-exporter ${nextProbe.version ?? "unknown version"} from your file.`,
-      );
-    } catch (error) {
-      notify("error", error instanceof Error ? error.message : "Could not use that file.");
-    } finally {
-      setSelectingCustomExporter(false);
-    }
-  }
-
-  async function forgetSelectedExporter() {
-    setClearingCustomExporter(true);
-    try {
-      const nextProbe = await clearCustomExporterPath();
-      setProbe(nextProbe);
-      notify(
-        nextProbe.found ? "info" : "warn",
-        nextProbe.found
-          ? "Back to the app-managed export tool."
-          : "Selected tool forgotten. The tool will install automatically with the next export.",
-      );
-    } catch (error) {
-      notify("error", error instanceof Error ? error.message : "Could not forget the selected tool.");
-    } finally {
-      setClearingCustomExporter(false);
-    }
-  }
-
-  async function startExportFlow() {
-    setExportSummary(null);
-    setExportStage("running");
-
-    let exporterPathForRun = executablePath;
-    if (toolInstallNeeded) {
-      const installedProbe = await installOrUpdateExporter();
-      if (!installedProbe?.found) {
-        setExportSummary(
-          createRunBlockedSummary({
-            title: "The export tool could not be set up",
-            explanation: "The export needs a small local helper tool, and setting it up did not finish.",
-            likelyCause: "The download failed or the downloaded tool could not be verified.",
-            suggestedFix: "Check your internet connection and try again. You can also manage the tool from the Export tool panel.",
-            message: "The export tool could not be set up.",
-          }),
-        );
-        setExportStage("failed");
-        return;
-      }
-      exporterPathForRun = installedProbe.path ?? exporterPathForRun;
-    }
-
-    const succeeded = await runExport(exporterPathForRun);
-    setExportStage(succeeded ? "success" : "failed");
-  }
-
-  async function runExport(exporterPathForRun: string): Promise<boolean> {
-    clearProcessOutput();
-    const runCommand = buildExporterCommand(exporterPathForRun, options);
-    let eventId: string | null = null;
-    let progress = startRunProgress("export");
-    setRunProgress(progress);
-    try {
-      progress = advanceRunProgress(progress, "output-access");
-      setRunProgress(progress);
-      const nextOutputAccess = await refreshOutputAccess(options.outputPath);
-      if (!nextOutputAccess.writable) {
-        const summary = createRunBlockedSummary({
-          title: "That folder cannot be written to",
-          explanation: "The save folder was checked right before exporting and files cannot be created there.",
-          likelyCause: nextOutputAccess.detail,
-          suggestedFix: "Choose a different save folder, or allow file access, then export again.",
-          rawDetails: nextOutputAccess.error ?? nextOutputAccess.detail,
-          message: `The save folder is not writable. ${nextOutputAccess.detail}`,
-        });
-        setExportSummary(summary);
-        setRunProgress(failRunProgress(progress, "output-access", summary.detail));
-        return false;
-      }
-
-      progress = advanceRunProgress(progress, "run-exporter");
-      setRunProgress(progress);
-      eventId = startProcessOutput("export");
-      const result = await executeExporter({
-        ...runCommand,
-        eventId,
-        outputPath: options.outputPath,
-        platform: options.platform,
-        sourcePath: options.databasePath,
-        startDate: options.startDate,
-        endDate: options.endDate,
-        conversationFilter: options.conversationFilter,
-        backupPassword:
-          options.platform === "iOS" && options.encryptedBackup ? backupPassword : undefined,
-      });
-      progress = advanceRunProgress(progress, "save-log");
-      setRunProgress(progress);
-      const summary = summarizeExportRunResult(result);
-      setExportSummary(summary);
-      setRunProgress(
-        result.success
-          ? completeRunProgress(progress, "Your export is ready.")
-          : failRunProgress(progress, "run-exporter", summary.detail),
-      );
-      await refreshStoredLogs(false);
-      return result.success;
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "The export could not start.";
-      const summary = createRunBlockedSummary({
-        title: "The export could not start",
-        explanation: "Something stopped the export before it began.",
-        likelyCause: detail,
-        suggestedFix: "Check the source and save folder, then export again.",
-        rawDetails: detail,
-        message: detail,
-      });
-      setExportSummary(summary);
-      setRunProgress(failRunProgress(progress, "run-exporter", summary.detail));
-      return false;
-    } finally {
-      stopProcessOutput(eventId);
-      if (options.encryptedBackup) {
-        setBackupPassword("");
-      }
-    }
-  }
-
-  function resetExportStage() {
-    setExportStage("configure");
-    setExportSummary(null);
-    setRunProgress(null);
-  }
-
-  async function openExportFolder() {
-    try {
-      await openOutputFolder(options.outputPath);
-    } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not open the save folder.");
-    }
-  }
-
-  async function openSelectedSourceLocation() {
-    const sourcePath = sourceLocationPathForOpen(options);
-    if (!sourcePath) {
+    // The drive may be plugged in by now, so a folder that was refused gets another look.
+    const refused = step === "save" && facts.folder?.writable === false;
+    const access = refused ? await folder.check().catch(() => facts.folder) : facts.folder;
+    const blocker = blockerFor(step, { ...facts, folder: access });
+    if (blocker) {
+      setNudge(blocker);
       return;
     }
 
-    try {
-      await openLocalPath(sourcePath);
-    } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not open the source location.");
+    if (step === "save") {
+      save();
+      return;
+    }
+
+    const answer = document.querySelector(`#${formId(step)} [data-answer]`);
+    open(steps[position + 1], answer && { step, from: answer.getBoundingClientRect() });
+  }
+
+  /** Runs the export, with any answers the same click changed. */
+  function save(changes: Partial<ExportOptions> = {}) {
+    update(changes);
+    setDirection(1);
+    setNudge(null);
+    setFlight(null);
+    if (issuesFor(facts.issues, "backupPassword").length > 0) {
+      // It is forgotten after every export, so trying again starts with typing it.
+      open("save");
+      return;
+    }
+    void run.start(changes);
+  }
+
+  async function changeFolder() {
+    if (await pick(selectOutputFolder, (outputPath) => ({ outputPath }))) {
+      open("save");
     }
   }
 
-  async function openLatestRunOutput(path: string) {
-    try {
-      await openOutputFolder(path);
-    } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not open the exported folder.");
+  /** The buttons that solve a problem. The first is the one its instructions lead to. */
+  function fixesFor({ recovery }: FriendlyError): Fix[] {
+    const anotherFolder = { label: "Choose another folder", run: () => void changeFolder() };
+
+    switch (recovery) {
+      case "source":
+        return [{ label: "Choose a backup", run: () => open("source") }];
+      case "range":
+        return [
+          { label: "Change the dates", run: () => open("range") },
+          {
+            label: "Try all dates",
+            hint: "In a hurry? “Try all dates” saves everything in this backup.",
+            run: () => save({ dateRange: "all", startDate: "", endDate: "" }),
+          },
+        ];
+      case "person":
+        return [
+          { label: "Change the name", run: () => open("range") },
+          {
+            label: "Save everyone",
+            hint: "Or press “Save everyone” to leave nobody out.",
+            run: () => save({ conversationFilter: "" }),
+          },
+        ];
+      case "password":
+        return [{ label: "Enter the password again", run: () => open("save") }];
+      case "folder":
+        return [anotherFolder];
+      case "space":
+        return options.format === "csv" || options.copyMethod === "disabled"
+          ? [anotherFolder]
+          : [
+              anotherFolder,
+              {
+                label: "Leave out photos",
+                hint: "No USB drive? Press “Leave out photos”. You still get all the words.",
+                run: () => save({ copyMethod: "disabled" }),
+              },
+            ];
+      case "photos":
+        return [{ label: "Keep photos as they are", run: () => save({ copyMethod: "clone" }) }];
+      case "tool":
+        return [{ label: "Open Export tool", run: () => setPanel("tool") }];
+      case "retry":
+        return [
+          { label: "Try again", run: () => save() },
+          { label: "Go back", run: () => open("save") },
+        ];
     }
   }
 
-  async function openLatestRunLog(path: string) {
+  function change(changes: Partial<ExportOptions>) {
+    setNudge(null);
+    update(changes);
+  }
+
+  async function openPath(path: string) {
     try {
       await openLocalPath(path);
     } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not open the details file.");
+      notify("That couldn't be opened. It may have been moved or deleted since.", error);
     }
   }
 
-  async function pickOutputFolder() {
-    await pickPath(selectOutputFolder, "outputPath");
+  async function pick(
+    picker: () => Promise<string | null>,
+    apply: (path: string) => Partial<ExportOptions>,
+  ) {
+    try {
+      const path = await picker();
+      if (path) {
+        change(apply(path));
+      }
+      return path !== null;
+    } catch (error) {
+      notify("The window for choosing a file or folder didn't open. Try once more.", error);
+      return false;
+    }
   }
 
-  function openSourcePicker() {
-    setSourcePickerOpen(true);
-    void refreshIphoneBackups(false);
-  }
+  const view: StageView = welcome
+    ? { kind: "welcome" }
+    : running
+      ? { kind: "running" }
+      : outcome
+        ? { kind: outcome.kind }
+        : { kind: "step", step: step ?? "source" };
 
-  async function pickIphoneBackupSource() {
-    setSourcePickerOpen(false);
-    await pickSourcePath("iOS");
-  }
+  const tone = view.kind === "welcome" || step === "source" ? "messages" : options.format;
+  const onMac = snapshot !== null && isMacHost(snapshot);
+  /** The messages on this computer can be read directly, without a backup. */
+  const canReadMac = !isSpenlioEdition && onMac;
+  const hasSource = canReadMac || backups.backups.length > 0;
+  const readsMac = options.platform === "macOS";
+  const deviceName = readsMac
+    ? "Messages"
+    : facts.backup.state === "ready"
+      ? backupName(facts.backup.backup)
+      : "Your iPhone";
 
-  async function pickMacMessagesSource() {
-    setSourcePickerOpen(false);
-    await pickSourcePath("macOS");
-  }
+  function renderPage() {
+    if (welcome) {
+      return (
+        <StepForm
+          direction={direction}
+          id="welcome"
+          key="welcome"
+          lead={
+            isSpenlioEdition
+              ? "Turn a copy of your iPhone, called a backup, into a file of your bank and business texts that Spenlio can read. That file is called a CSV."
+              : "Turn a copy of your iPhone, called a backup, into web pages, text or a spreadsheet you can keep."
+          }
+          onSubmit={() => {
+            markOnboardingComplete();
+            setDirection(1);
+            setWelcome(false);
+          }}
+          title={isSpenlioEdition ? "Your SMS, ready for Spenlio." : "Your messages, saved for good."}
+        >
+          <ul className="promises">
+            <li>Everything happens on this computer.</li>
+            <li>There is no account, and nothing is uploaded.</li>
+            <li>Your phone and your backup are never changed.</li>
+          </ul>
+        </StepForm>
+      );
+    }
 
-  async function pickSourcePath(platform: ExportPlatform) {
-    await pickPath(
-      platform === "iOS" ? selectBackupFolder : selectDatabaseFile,
-      "databasePath",
-      (current) => ({
-        ...current,
-        platform,
-        encryptedBackup: platform === "iOS" ? current.encryptedBackup : false,
-        attachmentRoot: platform === "iOS" ? "" : current.attachmentRoot,
-      }),
+    if (run.phase.kind === "running") {
+      return (
+        <StepForm
+          direction={direction}
+          id="running"
+          key="running"
+          title={isSpenlioEdition ? "Making your CSV" : "Saving your messages"}
+        >
+          <RunningView phase={run.phase} status={run.status} />
+        </StepForm>
+      );
+    }
+
+    if (outcome?.kind === "saved") {
+      return (
+        <StepForm
+          direction={direction}
+          id="saved"
+          key="saved"
+          lead={savedLead(outcome)}
+          onSubmit={() => void openPath(outcome.outputPath)}
+          title={savedTitle(outcome)}
+        >
+          <SavedView onOpenPath={openPath} options={options} outcome={outcome} />
+        </StepForm>
+      );
+    }
+
+    if (outcome?.kind === "stopped") {
+      return (
+        <StepForm
+          direction={direction}
+          id="stopped"
+          key="stopped"
+          lead={
+            usesStructuredCsvExport(options)
+              ? "No file was made, and nothing you had before was changed."
+              : "Some messages may already be saved here, but not all of them. Press Start again to save the full set."
+          }
+          onSubmit={() => save()}
+          title="You stopped it"
+        >
+          <StoppedView fileManager={fileManager} onOpenPath={openPath} outcome={outcome} />
+        </StepForm>
+      );
+    }
+
+    if (outcome?.kind === "failed") {
+      return (
+        <StepForm
+          direction={direction}
+          id="failed"
+          key="failed"
+          lead={outcome.error.explanation}
+          onSubmit={fixesFor(outcome.error)[0].run}
+          title={outcome.error.title}
+        >
+          <FailedView
+            hints={fixesFor(outcome.error).flatMap((fix) => fix.hint ?? [])}
+            onMac={onMac}
+            onMakeBackup={showGuide}
+            onOpenPath={openPath}
+            outcome={outcome}
+          />
+        </StepForm>
+      );
+    }
+
+    if (!step) {
+      return null;
+    }
+
+    return (
+      <StepForm
+        direction={direction}
+        id={step}
+        key={step}
+        lead={
+          step === "source" && canReadMac
+            ? "Pick what to read. Nothing in it changes."
+            : questions[step].lead
+        }
+        onSubmit={() => void advance()}
+        title={questions[step].title}
+      >
+        {step === "source" ? (
+          <SourceStep
+            canReadMac={canReadMac}
+            backups={backups}
+            fileManager={fileManager}
+            guideOpen={guideOpen}
+            onMac={onMac}
+            onOpenPath={openPath}
+            onPickDatabase={() =>
+              void pick(selectDatabaseFile, (databasePath) => ({ platform: "macOS", databasePath }))
+            }
+            options={options}
+            update={change}
+          />
+        ) : step === "format" ? (
+          <FormatStep
+            onPickAttachments={() =>
+              void pick(selectAttachmentFolder, (attachmentRoot) => ({ attachmentRoot }))
+            }
+            options={options}
+            update={change}
+          />
+        ) : step === "range" ? (
+          <RangeStep canFilterPeople={!isSpenlioEdition} options={options} update={change} />
+        ) : (
+          <SaveStep
+            fileManager={fileManager}
+            folder={folder}
+            onMakeBackup={showGuide}
+            onOpenPath={openPath}
+            onPasswordChange={(value) => {
+              setNudge(null);
+              setPassword(value);
+            }}
+            onPickFolder={() => void pick(selectOutputFolder, (outputPath) => ({ outputPath }))}
+            options={options}
+            password={password}
+            spenlioEdition={isSpenlioEdition}
+            tool={tool}
+            update={change}
+          />
+        )}
+      </StepForm>
     );
   }
 
-  function chooseDetectedIphoneBackup(candidate: IphoneBackupCandidate) {
-    const selectedPath = candidate.resolvedPath ?? candidate.path;
-    setBackupPassword("");
-    setOptions((current) => ({
-      ...current,
-      platform: "iOS",
-      databasePath: normalizeLocalPathForDisplay(selectedPath),
-      attachmentRoot: "",
-    }));
-    setSourcePickerOpen(false);
-  }
-
-  async function pickAttachmentRoot() {
-    await pickPath(selectAttachmentFolder, "attachmentRoot");
-  }
-
-  async function pickPath(
-    picker: () => Promise<string | null>,
-    field: "attachmentRoot" | "databasePath" | "outputPath",
-    updateBeforeSave?: (current: ExportOptions) => ExportOptions,
-  ) {
-    try {
-      const selectedPath = await picker();
-      if (!selectedPath) {
-        return;
-      }
-
-      if (field === "databasePath") {
-        setBackupPassword("");
-      }
-      setOptions((current) => ({
-        ...(updateBeforeSave ? updateBeforeSave(current) : current),
-        [field]: normalizeLocalPathForDisplay(selectedPath),
-      }));
-    } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not open the folder picker.");
+  function renderActions() {
+    if (welcome) {
+      return <Primary form="welcome">Get started</Primary>;
     }
-  }
-
-  async function refreshIphoneBackups(announce = true) {
-    setLoadingBackupCandidates(true);
-    try {
-      const nextCandidates = await listIphoneBackups();
-      setBackupCandidates(nextCandidates);
-      if (announce) {
-        notify(
-          nextCandidates.length > 0 ? "info" : "warn",
-          nextCandidates.length > 0
-            ? `Found ${nextCandidates.length} iPhone backup${nextCandidates.length === 1 ? "" : "s"} on this computer.`
-            : "No iPhone backup was found in Apple's usual folders.",
-        );
-      }
-    } catch (error) {
-      if (announce) {
-        notify("warn", error instanceof Error ? error.message : "Could not scan for backups.");
-      }
-    } finally {
-      setLoadingBackupCandidates(false);
-    }
-  }
-
-  async function refreshStoredLogs(announce = true) {
-    setLoadingStoredLogs(true);
-    try {
-      const nextLogs = await listExporterLogs();
-      setStoredLogs(nextLogs);
-      setSelectedLogDetail((current) =>
-        current && nextLogs.some((log) => log.id === current.entry.id) ? current : null,
+    if (running) {
+      return (
+        <button
+          className="soft-button soft-button--large"
+          disabled={run.phase.kind === "running" && run.phase.stopping}
+          onClick={run.stop}
+          type="button"
+        >
+          <Square aria-hidden="true" />
+          Stop
+        </button>
       );
-      if (announce) {
-        notify("info", `Loaded ${nextLogs.length} saved run${nextLogs.length === 1 ? "" : "s"}.`);
-      }
-    } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not load past activity.");
-    } finally {
-      setLoadingStoredLogs(false);
     }
-  }
-
-  async function refreshOutputAccess(outputPath: string): Promise<OutputAccessCheck> {
-    const nextOutputAccess = await checkOutputAccess(outputPath);
-    setOutputAccess(nextOutputAccess);
-    return nextOutputAccess;
-  }
-
-  function handleOptionsChange(nextOptions: ExportOptions) {
-    const editionOptions = normalizeExportOptionPaths(enforceEditionOptions(nextOptions));
-    if (shouldClearBackupPassword(options, editionOptions)) {
-      setBackupPassword("");
+    if (outcome?.kind === "saved") {
+      return (
+        <>
+          <Primary form="saved" icon={null}>
+            Open folder
+          </Primary>
+          <button className="soft-button soft-button--large" onClick={() => open("save")} type="button">
+            Make another export
+          </button>
+        </>
+      );
     }
-    setOptions(editionOptions);
-  }
-
-  function handleEncryptedBackupChange(encryptedBackup: boolean) {
-    handleOptionsChange({
-      ...options,
-      encryptedBackup,
-    });
-  }
-
-  async function openStoredLog(log: StoredLogEntry) {
-    try {
-      await openLocalPath(log.path);
-    } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not open that log.");
+    if (outcome) {
+      const [main, other] =
+        outcome.kind === "failed"
+          ? fixesFor(outcome.error)
+          : [{ label: "Start again" }, { label: "Go back", run: () => open("save") }];
+      return (
+        <>
+          <Primary form={outcome.kind} icon={null}>
+            {main.label}
+          </Primary>
+          {other ? (
+            <button className="soft-button soft-button--large" onClick={other.run} type="button">
+              {other.label}
+            </button>
+          ) : null}
+        </>
+      );
     }
-  }
-
-  async function previewStoredLog(log: StoredLogEntry) {
-    setLoadingLogDetail(true);
-    try {
-      const detail = await getStoredLogDetail(log);
-      setSelectedLogDetail(detail);
-    } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not preview that log.");
-    } finally {
-      setLoadingLogDetail(false);
+    if (!step) {
+      return null;
     }
-  }
 
-  async function exportSupportBundle() {
-    setCreatingSupportBundle(true);
-    try {
-      const bundle = await createSupportBundle();
-      notify("info", `Support bundle created with ${bundle.logCount} log${bundle.logCount === 1 ? "" : "s"}.`);
-      await openLocalPath(bundle.bundlePath);
-    } catch (error) {
-      notify("warn", error instanceof Error ? error.message : "Could not create the support bundle.");
-    } finally {
-      setCreatingSupportBundle(false);
+    if (step === "source" && !hasSource) {
+      return (
+        <>
+          <button
+            className="primary-button primary-button--large"
+            disabled={backups.scanning}
+            onClick={() => void backups.refresh()}
+            type="button"
+          >
+            {backups.scanning ? "Looking…" : "Look again"}
+          </button>
+          <button
+            className="soft-button soft-button--large"
+            onClick={() => void backups.chooseFolder()}
+            type="button"
+          >
+            I have one in another folder
+          </button>
+        </>
+      );
     }
-  }
 
-  function clearProcessOutput() {
-    activeProcessEventId.current = null;
-    setProcessOutputEvents([]);
-  }
-
-  function startProcessOutput(kind: ProcessOutputEvent["kind"]): string {
-    const eventId = createProcessEventId(kind);
-    activeProcessEventId.current = eventId;
-    setProcessOutputEvents([]);
-    return eventId;
-  }
-
-  function stopProcessOutput(eventId: string | null) {
-    if (eventId && activeProcessEventId.current === eventId) {
-      activeProcessEventId.current = null;
-    }
-  }
-
-  function completeOnboarding() {
-    markOnboardingComplete();
-    setOnboarded(true);
-  }
-
-  if (!onboarded) {
+    const last = step === "save";
     return (
       <>
-        <OnboardingScreen
-          appName={appName}
-          onStart={completeOnboarding}
-          spenlioEdition={isSpenlioEdition}
-        />
-        <ToastStack onDismiss={dismissToast} toasts={toasts} />
+        <Primary form={step} icon={last ? null : undefined}>
+          {last ? startLabel(options) : "Continue"}
+        </Primary>
+        {position > 0 ? (
+          <button
+            className="soft-button soft-button--large"
+            onClick={() => open(steps[position - 1])}
+            type="button"
+          >
+            <ArrowLeft aria-hidden="true" />
+            Back
+          </button>
+        ) : null}
+        <p aria-live="assertive" className="nudge">
+          {nudge}
+        </p>
       </>
     );
   }
 
   return (
-    <>
-      <div className="app-frame">
-        <header className="toolbar">
-          <div className="toolbar-brand">
-            <div aria-hidden="true" className="brand-mark">
-              <MessageSquareText />
-            </div>
-            <div className="toolbar-brand-copy">
-              <strong>{appName}</strong>
-              <span>{appSubtitle}</span>
-            </div>
-          </div>
-          <div className="toolbar-actions">
-            <button
-              className="button button--ghost button--compact"
-              onClick={() => setActivityOpen(true)}
-              type="button"
-            >
-              <History aria-hidden="true" />
-              Activity
-            </button>
-            {!isSpenlioEdition ? (
-              <button
-                className="button button--ghost button--compact"
-                onClick={() => setToolDrawerOpen(true)}
-                type="button"
-              >
-                <Wrench aria-hidden="true" />
-                Export tool
-              </button>
-            ) : null}
-            <button
-              aria-label={`About ${appName}`}
-              className="button button--ghost button--icon"
-              onClick={() => setAboutOpen(true)}
-              title={`About ${appName}`}
-              type="button"
-            >
-              <Info aria-hidden="true" />
-            </button>
-          </div>
-        </header>
+    <LazyMotion features={domMax} strict>
+      <MotionConfig reducedMotion="user">
+        <div className="toned" data-tone={tone}>
+          <div className="app">
+            <div className="desk">
+              <header className="app-bar">
+                <span className="brand">
+                  <svg aria-hidden="true" viewBox="0 0 28 28">
+                    <path d="M9 2h10a7 7 0 0 1 7 7v7a7 7 0 0 1-7 7H11c-2 2.4-4.6 3.2-7.6 3.2C5 24.6 5.3 23 5.2 21.5A7 7 0 0 1 2 16V9a7 7 0 0 1 7-7Z" />
+                    <path className="brand-arrow" d="M14 7.5v8.5m-3.8-3.6 3.8 3.8 3.8-3.8" />
+                  </svg>
+                  {appName}
+                </span>
+                <span className="app-menu">
+                  <button className="quiet-button" onClick={() => setPanel("history")} type="button">
+                    <History aria-hidden="true" />
+                    History
+                  </button>
+                  {isSpenlioEdition ? null : (
+                    <button className="quiet-button" onClick={() => setPanel("tool")} type="button">
+                      <Wrench aria-hidden="true" />
+                      Export tool
+                      {tool.updateAvailable ? <i aria-label="Update available" className="dot" role="img" /> : null}
+                    </button>
+                  )}
+                  <button
+                    aria-label={`About ${appName}`}
+                    className="icon-button"
+                    onClick={() => setPanel("about")}
+                    type="button"
+                  >
+                    <Info aria-hidden="true" />
+                  </button>
+                </span>
+              </header>
 
-        {snapshot.launch_warning ? (
-          <section aria-label="Portable app warning" className="runtime-warning">
-            <CircleAlert aria-hidden="true" />
-            <div>
-              <strong>Extract the portable app first</strong>
-              <p>{snapshot.launch_warning}</p>
-            </div>
-          </section>
-        ) : null}
-
-        <main className="canvas">
-          <div className="canvas-heading">
-            <h1>{isSpenlioEdition ? "Create your Spenlio CSV" : "Save your messages"}</h1>
-            <p>
-              {isSpenlioEdition
-                ? "Turn a local iPhone backup into a finance SMS spreadsheet — all on this computer."
-                : "Turn an iPhone backup into files you can read and keep — all on this computer."}
-            </p>
-          </div>
-
-          <div className="flow-layout">
-            <div className={`flow-decisions ${exportStage === "running" ? "is-locked" : ""}`}>
-              <SourceCard
-                backupPassword={backupPassword}
-                candidates={backupCandidates}
-                encryptedBackup={options.encryptedBackup}
-                fileManagerLabel={fileManagerLabel}
-                issues={validationMessagesFor(issueMap, "databasePath")}
-                loadingCandidates={loadingBackupCandidates || !preferencesLoaded}
-                onBackupPasswordChange={setBackupPassword}
-                onEncryptedBackupChange={handleEncryptedBackupChange}
-                onOpenPicker={openSourcePicker}
-                onOpenSource={openSelectedSourceLocation}
-                onUseCandidate={chooseDetectedIphoneBackup}
-                passwordIssues={validationMessagesFor(issueMap, "backupPassword")}
-                platform={options.platform}
-                sourcePath={selectedSourcePath}
-                step={1}
-              />
-
-              {!isSpenlioEdition ? (
-                <FormatCard
-                  format={options.format}
-                  onFormatChange={(format) => handleOptionsChange({ ...options, format })}
-                />
+              {snapshot?.inside_zip ? (
+                <p className="problem launch-warning">
+                  <CircleAlert aria-hidden="true" />
+                  <span>
+                    This app is still inside its ZIP file. Open your Downloads folder, right-click the
+                    ZIP file and choose <strong>Extract All</strong>. Open the app from the new folder,
+                    then close this one.
+                  </span>
+                </p>
               ) : null}
 
-              <DestinationCard
-                checking={checkingOutputAccess}
-                detail={outputAccess.detail}
-                fileManagerLabel={fileManagerLabel}
-                issues={validationMessagesFor(issueMap, "outputPath")}
-                onOpen={openExportFolder}
-                onPick={pickOutputFolder}
-                outputPath={selectedOutputPath}
-                showAccessStatus={!isPreviewHarness}
-                step={isSpenlioEdition ? 2 : 3}
-                writable={outputAccess.writable}
-              />
+              {welcome || !step ? (
+                <div className="trail" />
+              ) : (
+                <StepTrail
+                  answers={Object.fromEntries(steps.map((id) => [id, answerFor(id, facts)]))}
+                  current={running || outcome ? null : step}
+                  flight={flight}
+                  onOpen={running ? null : open}
+                  reachable={reachable}
+                  steps={steps}
+                />
+              )}
 
-              <AdvancedOptions
-                commandPreview={commandPreview}
-                customNameIssues={validationMessagesFor(issueMap, "customName")}
-                endDateIssues={validationMessagesFor(issueMap, "endDate")}
-                onChange={handleOptionsChange}
-                onPickAttachmentRoot={pickAttachmentRoot}
-                options={options}
-                spenlioEdition={isSpenlioEdition}
-                startDateIssues={validationMessagesFor(issueMap, "startDate")}
-              />
+              <main className="pages">
+                <AnimatePresence custom={direction} initial={false}>
+                  {renderPage()}
+                </AnimatePresence>
+              </main>
+
+              <footer className="actions" onClickCapture={ignoreDoubleClick}>
+                {renderActions()}
+              </footer>
             </div>
 
-            <ArchivePreviewCard
-              canStart={canStartExport}
-              nextAction={nextAction}
-              onOpenLog={openLatestRunLog}
-              onOpenOutput={openLatestRunOutput}
-              onReset={resetExportStage}
-              onStart={() => void startExportFlow()}
+            <Stage
+              awake={welcome || (ready && (readsMac || facts.backup.state === "ready"))}
+              deviceName={deviceName}
               options={options}
-              outputEvents={processOutputEvents}
-              progress={runProgress}
-              stage={exportStage}
-              startLabel={startLabel}
-              summary={exportSummary}
-              willInstallTool={toolInstallNeeded && canAutoInstallTool}
+              spenlioEdition={isSpenlioEdition}
+              view={view}
             />
           </div>
-        </main>
-      </div>
 
-      {sourcePickerOpen ? (
-        <SourcePickerDialog
-          appName={appName}
-          backupCandidates={backupCandidates}
-          loadingBackupCandidates={loadingBackupCandidates}
-          onChooseDetectedIphoneBackup={chooseDetectedIphoneBackup}
-          onChooseIphoneBackup={() => void pickIphoneBackupSource()}
-          onChooseMacDatabase={() => void pickMacMessagesSource()}
-          onClose={() => setSourcePickerOpen(false)}
-          onRefreshBackups={() => void refreshIphoneBackups(false)}
-          showMacSourceChoice={showMacSourceChoice}
-        />
-      ) : null}
-
-      {activityOpen ? (
-        <ActivityDrawer
-          creatingSupportBundle={creatingSupportBundle}
-          loadingLogDetail={loadingLogDetail}
-          loadingStoredLogs={loadingStoredLogs}
-          onClose={() => setActivityOpen(false)}
-          onCreateSupportBundle={() => void exportSupportBundle()}
-          onOpenStoredLog={(log) => void openStoredLog(log)}
-          onPreviewStoredLog={(log) => void previewStoredLog(log)}
-          onRefreshStoredLogs={() => void refreshStoredLogs(false)}
-          selectedLogDetail={selectedLogDetail}
-          storedLogs={storedLogs}
-        />
-      ) : null}
-
-      {toolDrawerOpen ? (
-        <ToolDrawer
-          activatingManagedVersion={activatingManagedVersion}
-          checkingRelease={checkingRelease}
-          clearingCustomExporter={clearingCustomExporter}
-          diagnostics={diagnostics}
-          installActionLabel={installActionLabel}
-          installingExporter={installingExporter}
-          managedState={managedState}
-          onActivateManagedVersion={(version) => void activateManagedVersion(version)}
-          onCheckRelease={() => void checkRelease()}
-          onClearCustomExporter={() => void forgetSelectedExporter()}
-          onClose={() => setToolDrawerOpen(false)}
-          onInstallLatest={() => void installOrUpdateExporter()}
-          onRunDiagnostics={() => void runDiagnostics()}
-          onSelectCustomExporter={() => void selectExistingExporter()}
-          outputEvents={processOutputEvents}
-          probe={probe}
-          progress={runProgress}
-          release={release}
-          runningDiagnostics={runningDiagnostics}
-          selectingCustomExporter={selectingCustomExporter}
-          updateAvailable={updateAvailable}
-        />
-      ) : null}
-
-      {aboutOpen ? (
-        <AboutDialog
-          appName={appName}
-          onClose={() => setAboutOpen(false)}
-          spenlioEdition={isSpenlioEdition}
-        />
-      ) : null}
-
-      <ToastStack onDismiss={dismissToast} toasts={toasts} />
-    </>
+          <HistoryPanel
+            logs={history.logs}
+            onClose={() => setPanel(null)}
+            onOpenPath={openPath}
+            open={panel === "history"}
+            tool={tool}
+          />
+          {isSpenlioEdition ? null : (
+            <ToolPanel
+              fileManager={fileManager}
+              onClose={() => setPanel(null)}
+              onOpenPath={openPath}
+              open={panel === "tool"}
+              options={options}
+              tool={tool}
+            />
+          )}
+          <AboutDialog onClose={() => setPanel(null)} open={panel === "about"} spenlioEdition={isSpenlioEdition} />
+          <Toasts onDismiss={dismiss} toasts={toasts} />
+        </div>
+      </MotionConfig>
+    </LazyMotion>
   );
 }
 
-function getNextAction({
-  canStartExport,
-  hasConfigIssues,
-  isPreviewHarness,
-  needsBackupPassword,
-  outputPathChosen,
-  outputWritable,
-  sourceChosen,
-  toolUnavailable,
+function Primary({
+  children,
+  form,
+  icon = <ArrowRight aria-hidden="true" />,
 }: {
-  canStartExport: boolean;
-  hasConfigIssues: boolean;
-  isPreviewHarness: boolean;
-  needsBackupPassword: boolean;
-  outputPathChosen: boolean;
-  outputWritable: boolean;
-  sourceChosen: boolean;
-  toolUnavailable: boolean;
-}): string | null {
-  if (canStartExport) {
-    return null;
-  }
-
-  if (!sourceChosen) {
-    return "Next: choose your messages in step 1.";
-  }
-
-  if (needsBackupPassword) {
-    return "Next: enter your backup password in step 1.";
-  }
-
-  if (hasConfigIssues) {
-    return "Next: fix the highlighted options above.";
-  }
-
-  if (!outputWritable) {
-    if (isPreviewHarness) {
-      return "Exports run in the desktop app — this preview only shows the flow.";
-    }
-
-    return outputPathChosen
-      ? "Next: that folder can't be written to — choose a different save folder."
-      : "Next: choose a save folder.";
-  }
-
-  if (toolUnavailable) {
-    return "The export tool isn't available for this computer yet — open Export tool for details.";
-  }
-
-  return "Next: finish the steps above.";
-}
-
-function shouldClearBackupPassword(previousOptions: ExportOptions, nextOptions: ExportOptions): boolean {
+  children: React.ReactNode;
+  form: string;
+  icon?: React.ReactNode;
+}) {
   return (
-    previousOptions.platform !== nextOptions.platform ||
-    previousOptions.databasePath !== nextOptions.databasePath ||
-    previousOptions.encryptedBackup !== nextOptions.encryptedBackup
+    <button className="primary-button primary-button--large" form={formId(form)} type="submit">
+      {children}
+      {icon}
+    </button>
   );
 }
 
-function normalizeExportOptionPaths(options: ExportOptions): ExportOptions {
-  return {
-    ...options,
-    outputPath: normalizeLocalPathForDisplay(options.outputPath),
-    databasePath: normalizeOptionalLocalPathForDisplay(options.databasePath),
-    attachmentRoot: normalizeOptionalLocalPathForDisplay(options.attachmentRoot),
-  };
-}
-
-function getFileManagerLabel(snapshot: Pick<SystemSnapshot, "os">): string {
-  const os = snapshot.os.toLowerCase();
-  if (os.includes("windows")) {
-    return "Show in Explorer";
+/**
+ * Each press puts another button in the same place. The second half of a double-click would land
+ * on it, such as on Stop right after Save.
+ */
+function ignoreDoubleClick(event: React.MouseEvent) {
+  if (event.detail > 1) {
+    event.preventDefault();
+    event.stopPropagation();
   }
+}
 
-  if (os.includes("mac") || os.includes("darwin")) {
-    return "Show in Finder";
+function startLabel(options: ExportOptions): string {
+  if (!usesStructuredCsvExport(options)) {
+    return "Save my messages";
   }
-
-  return "Open folder";
+  return options.csvLayout === "spenlioBySender" ? "Create the CSVs" : "Create the CSV";
 }
-
-function sourceLocationPathForOpen(options: ExportOptions): string {
-  const sourcePath = options.databasePath?.trim() ?? "";
-  if (!sourcePath || options.platform === "iOS") {
-    return sourcePath;
-  }
-
-  return parentPath(sourcePath);
-}
-
-function parentPath(path: string): string {
-  const lastForwardSlash = path.lastIndexOf("/");
-  const lastBackSlash = path.lastIndexOf("\\");
-  const lastSeparator = Math.max(lastForwardSlash, lastBackSlash);
-
-  if (lastSeparator <= 0) {
-    return path;
-  }
-
-  return path.slice(0, lastSeparator);
-}
-
-function previewOutputAccess(outputPath: string): OutputAccessCheck {
-  const normalizedOutputPath = normalizeLocalPathForDisplay(outputPath);
-  return {
-    path: normalizedOutputPath,
-    resolvedPath: normalizedOutputPath,
-    writable: false,
-    checkedAt: "",
-    detail: "Desktop write access check has not run.",
-    error: null,
-  };
-}
-
-export default App;

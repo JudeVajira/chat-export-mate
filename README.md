@@ -8,7 +8,7 @@ ChatExportMate is intended only as a desktop app. This repository does not targe
 
 ChatExportMate is currently an experimental alpha project. It is public so the desktop companion can be tested and improved, but it is not stable release software yet.
 
-This repository currently contains the initial Tauri + React + TypeScript application shell, domain modules, test coverage, and a guided desktop UI prototype. Windows development is supported without a local Messages database by using mock diagnostics and testable command-building modules.
+The app is a short wizard built with Tauri, React, TypeScript and Rust. Windows development needs no Messages database or iPhone backup: the interface tests use a fake desktop with invented data.
 
 ## Alpha Downloads
 
@@ -42,7 +42,7 @@ The portable app avoids system installation, but it still stores app data, prefe
 
 ## Spenlio SMS Exporter Edition
 
-The Spenlio SMS Exporter edition is built from this same codebase as a focused alpha portable app. It starts in the iPhone-backup flow, defaults to app-owned CSV export, hides HTML/Text and transcript-line choices, and keeps the normal output to finance/business sender rows with `sender`, `received_at`, `message_id`, and `message` columns.
+The Spenlio SMS Exporter edition is built from this same codebase as a focused alpha portable app. It asks for an iPhone backup, dates and a folder, skips the format question, offers one CSV or one per sender on the last step, and keeps the normal output to finance/business sender rows with `sender`, `received_at`, `message_id`, and `message` columns.
 
 Use the Spenlio edition when the goal is to create a Spenlio-compatible SMS CSV from a local iPhone backup. Use the general ChatExportMate build when you need HTML/Text export, transcript-line CSV, upstream diagnostics, or broader `imessage-exporter` setup and troubleshooting.
 
@@ -53,7 +53,7 @@ Use the Spenlio edition when the goal is to create a Spenlio-compatible SMS CSV 
 - Rust and Cargo for full Tauri desktop development
 - Tauri OS prerequisites for your platform: <https://tauri.app/start/prerequisites/>
 
-Rust is required for `pnpm tauri dev` and desktop builds. Frontend build and Vitest checks can run before Rust is installed.
+Rust is required for `pnpm tauri dev` and desktop builds. The frontend build, unit tests and interface tests run without it. The interface tests use the Microsoft Edge that comes with Windows.
 
 On Windows, install Rust with `rustup` and run full Tauri builds from a Visual Studio Build Tools developer environment so MSVC library paths are available. If a regular shell fails with `cannot open file 'msvcrt.lib'`, start the environment first:
 
@@ -90,11 +90,7 @@ pnpm tauri dev
 
 `pnpm dev` is only a Vite development harness for the desktop frontend. It is useful for layout checks and frontend iteration, but it is not a supported web app. Managed installs, selected exporter persistence, exporter detection from app data, opening folders, and process execution require the desktop app.
 
-Native file and folder pickers for export destinations, custom macOS `chat.db`
-files, iOS backup folders, attachment roots, and existing `imessage-exporter`
-binaries also require the desktop app. In the development harness,
-picker buttons report that the desktop app is required instead of fabricating
-local paths.
+In the harness, pickers and exports say that the desktop app is needed instead of inventing local paths.
 
 ## Managed Exporter Storage
 
@@ -102,7 +98,7 @@ ChatExportMate manages downloaded `imessage-exporter` binaries under the local a
 
 Downloaded release assets are cached under `exporter/cache/<version>/` in app data. Reinstalling or updating to a release reuses a cached asset when its file size still matches the GitHub release metadata, then stages and verifies the executable before activation.
 
-On startup, ChatExportMate checks the latest upstream release metadata so the desktop UI can show whether an update is available. This check does not run exports or install binaries by itself.
+On startup, ChatExportMate looks up the latest upstream release so it can offer an update. The lookup runs in the background, installs nothing, and is not made by the Spenlio edition.
 
 The managed exporter flow is:
 
@@ -113,114 +109,81 @@ The managed exporter flow is:
 5. Verify the staged binary can report its version.
 6. Store it under the versioned managed exporter directory.
 7. Activate the verified managed version.
-8. Prefer the managed binary during future exporter detection, then fall back to a verified selected binary and finally `PATH`.
+8. Use a file you picked yourself first, then the managed binary, and finally `PATH`. Installing or switching to a managed version stops using the picked file.
 
-Previously stored managed versions remain available in the **Export tool** drawer and can be reactivated for rollback after the app verifies the stored binary.
+Earlier managed versions stay available in the **Export tool** panel and can be switched back to after the app verifies them.
 
-Managed install, update, reinstall, and rollback attempts report their outcome as toast notifications, with step progress shown in the Export tool drawer and full details kept in local logs.
-
-If you already have `imessage-exporter`, use **Use a tool you already have** in the Export tool drawer. ChatExportMate verifies the selected binary with `--version`, remembers the path locally, and uses it when no managed exporter is active.
+If you already have `imessage-exporter`, use **Use an imessage-exporter you already have** in the same panel. ChatExportMate verifies it with `--version`, remembers the path locally, and uses it when no managed version is active.
 
 ## Local Export Preferences
 
 ChatExportMate restores the last export options on startup. In the desktop app, preferences are stored as a local JSON file under the Tauri app data directory. Preferences can include local paths and are not uploaded or synced by ChatExportMate.
 
-## Guided Export Flow
+## The Wizard
 
-The app opens with a one-screen onboarding on first run, then a single home screen with three
-decisions and one action:
+ChatExportMate asks one question per screen. An example beside the question changes with each answer, using invented messages, never yours.
 
-1. **Messages** — choose the local iPhone backup (or Mac Messages database on macOS). Detected
-   backups can be selected with one click; a "Find your messages" dialog covers creating a new
-   backup, choosing one manually, and macOS Full Disk Access.
-2. **Format** — web pages (HTML), plain text, or a spreadsheet (CSV).
-3. **Save to** — the output folder, checked for write access automatically.
+1. **Messages**: pick an iPhone backup found on this computer, choose a backup folder, or on a Mac use its own Messages.
+2. **Format**: web pages, plain text, or a spreadsheet. The spreadsheet choice offers all three CSV layouts described below.
+3. **Dates**: everything, this month, last month, this year, or your own first and last day. Both days are included. **Last month** and the other named ranges move with the calendar.
+4. **Save**: check the folder and start.
 
-A live "You will get" preview card shows exactly which files the export creates, then becomes the
-progress view while the export runs and the success or error view afterwards. When the chosen
-format needs the external `imessage-exporter` tool and it is not installed yet, the app installs
-it automatically as the first step of the export run. Everything else (tool management, version
-rollback, diagnostics, saved logs, support bundles) lives in the **Activity** and **Export tool**
-drawers in the toolbar, and privacy/license details live in the **About** dialog.
+Answers are remembered, so later launches open on **Save** with everything filled in. Any answer can be changed from the row at the top.
 
-The "Find your messages" dialog starts with task-based choices:
+If something goes wrong, the app says what happened, gives short numbered steps, and offers a button that does the fix, such as trying again, choosing another folder or leaving out photos. **Copy details** collects the original error for someone who can help. Check it before sending, because it can contain folder names or a name you searched for.
 
-- **I need to create a backup**: install or open Apple Devices on Windows, connect the iPhone by USB, trust the computer, choose a local backup to this computer, then use **Back Up Now** and **Manage Backups > Show in Explorer** to find the backup folder. Leaving encryption off is the simplest beginner path, but encrypted backups are supported when you know the backup password.
-- **I already created a backup**: let ChatExportMate scan Apple's standard local backup folders, or choose the local iPhone backup folder directly. If that backup needs a password, turn on **My backup is encrypted** before exporting.
-- **I am on the Mac with Messages**: shown on macOS, where local Messages data can be exported. Grant ChatExportMate Full Disk Access in **System Settings > Privacy & Security > Full Disk Access**, then quit and reopen the app before choosing `chat.db` or using the default Mac Messages location.
+### Finding a backup
 
-On Windows, ChatExportMate defaults the source flow to **iPhone backup** and does not ask users to choose a Mac Messages source. If saved preferences contain no selected source path, the app aligns the source type to the detected operating system on startup.
-
-For iPhone backups, ChatExportMate checks the standard Apple backup folders for child folders that look like real iOS backups:
+When there is no backup yet, the first step explains how to make one, and looks again when you come back to the window. ChatExportMate checks Apple's standard folders:
 
 - Apple Devices or Microsoft Store iTunes on Windows: `%USERPROFILE%\Apple\MobileSync\Backup`
 - Older desktop iTunes on Windows: `%AppData%\Apple Computer\MobileSync\Backup`
-- Finder or Apple Devices on macOS: `~/Library/Application Support/MobileSync/Backup`
+- Finder on macOS: `~/Library/Application Support/MobileSync/Backup`
 
-If a user relocated backups by moving the default `Backup` folder and replacing it with a junction or symlink, ChatExportMate follows the filesystem link and marks the found backup as relocated. If backups were moved without leaving a link at Apple's default location, use **Choose folder manually** in the "Find your messages" dialog.
+A `Backup` folder that was moved and replaced with a junction or symlink is followed. If it was moved without a link, use **Choose another folder** and pick the device folder inside `Backup`, not `Backup` itself. It normally contains `Manifest.db`, `Manifest.plist`, `Info.plist` and `Status.plist`.
 
-When choosing manually, select the device-specific folder inside the `Backup` directory, not the parent `Backup` directory itself. The right folder normally contains `Manifest.db`, `Manifest.plist`, `Info.plist`, `Status.plist`, and many numbered subfolders. Treat backup folders as sensitive local data: do not upload them or share their contents when asking for support.
+Treat backup folders as sensitive: do not upload them or share their contents when asking for support. Apple's own guide: <https://support.apple.com/en-us/108967>.
 
-Apple's backup guide is linked from the "Find your messages" dialog: <https://support.apple.com/en-us/108967>.
+On a Mac, reading Messages directly needs Full Disk Access in **System Settings > Privacy & Security > Full Disk Access**, then a restart of the app.
 
-Encrypted iPhone backups are supported through an in-app password prompt. The backup password is used only for the current export, is not saved to preferences, is not written to logs or support bundles, and is not passed as a command-line argument. Finance CSV unlocks the backup inside the desktop backend and loads the decrypted Messages database into an in-memory SQLite connection. HTML, Text, diagnostics, and legacy transcript-line CSV still use `imessage-exporter`; when those modes need the password, ChatExportMate sends it through the helper process stdin prompt instead of using `--cleartext-password`.
+### Encrypted backups
 
-The export destination is checked for write access automatically whenever it changes, and again right before each export starts.
+The app can tell when a backup is encrypted and asks for its password on **Save**. The password is used for that export only. It is not saved, logged, added to support bundles or passed as a command-line argument. Finance CSV unlocks the backup inside the app and keeps the decrypted Messages database in memory; it is never written to a temporary file.
 
-The Windows development harness cannot verify Apple privacy permissions; it keeps those checks as review guidance until the app is run on the Mac that contains the Messages database or backup.
+The other formats are made by `imessage-exporter`. The app types the password into its prompt in a hidden terminal. While it runs, `imessage-exporter` keeps a decrypted copy of the messages in a temporary folder made for that export. The app deletes the folder when the export finishes, fails or is stopped. If the computer loses power midway, the app removes the leftovers the next time it opens, once they are a day old.
 
-Configuration problems are shown both in preflight summaries and next to the form fields that need correction, so users do not need to inspect the generated command to understand what to fix.
+### Formats
 
-For export modes that need the external export tool, the tool is installed automatically as the first step of the export run: the app downloads the latest release, verifies the `imessage-exporter` binary, activates it, and continues with the export. A one-time setup note appears under the export button beforehand.
+HTML and text come from `imessage-exporter`. CSV belongs to ChatExportMate:
 
-HTML and Text are passed through to the upstream exporter. CSV is owned by ChatExportMate:
+- **Spenlio CSV**: `spenlio-sms-export.csv` with `sender`, `received_at`, `message_id` and `message`. It uses Apple's `message.guid`, or the database row ID when that is blank, and leaves out phone-number conversations, email senders, non-SMS services and your own messages.
+- **Spenlio CSV per sender**: one file for each named business sender in `spenlio-sms-export-by-sender/`, with the same columns.
+- **Every message**: `chatexportmate-transcript-lines.csv` with `transcript_file`, `line_number` and `text`, converted from a text export. It starts with a byte order mark so Excel shows accents and emoji correctly. The Spenlio files do not have one.
 
-- **One finance CSV**: default Spenlio-compatible output at `spenlio-sms-export.csv` with `sender`, `received_at`, `message_id`, and `message` columns. ChatExportMate reads the local Messages database through ReagentX libraries, uses Apple's `message.guid` when available, falls back to the SQLite message row ID when the GUID is blank, and skips phone-number conversations, email senders, non-SMS services, and the user's own sent messages.
-- **One CSV per sender**: writes `spenlio-sms-export-by-sender/` with one CSV per named business sender using the same four columns and the same Apple-backed message IDs.
-- **Transcript lines**: legacy row-per-line output at `chatexportmate-transcript-lines.csv` with `transcript_file`, `line_number`, and `text` columns. This layout runs the upstream text export first and converts the generated text transcripts locally.
+The two Spenlio layouts do not need `imessage-exporter`. For the others, the app downloads and verifies it as the first step of the export if it is missing.
 
-The finance CSV layouts do not require the external `imessage-exporter` executable to be installed, because the desktop app reads the selected local Messages source directly through bundled ReagentX libraries. HTML, Text, diagnostics, and legacy transcript-line CSV still use the upstream executable.
+### Exporting to a folder that isn't empty
 
-For encrypted backup finance CSV, the decrypted Messages database is not written to a temp file. It is streamed into an in-memory SQLite connection for the current export and released when the run finishes.
-
-Only the legacy transcript-line conversion uses generated row-style IDs, because plain text transcripts do not reliably carry the database message identifier.
+Messages go straight into an empty folder. If the folder already holds anything, such as an earlier export or your own documents, they get a new folder inside it, such as `Messages 2026-12-23`. A Spenlio CSV keeps its name and replaces the earlier file, but only once the new one is complete. The **Save** step says which of these will happen before you start.
 
 ## Export Runs And Logs
 
-When the user starts an export, the desktop app either runs the selected `imessage-exporter` binary through the desktop backend or uses the built-in structured CSV reader for finance CSV. Each export attempt captures local troubleshooting details:
+An export can be stopped while it runs. When it finishes, the app says how many conversations or rows were saved, or that nothing matched the dates. Failures are explained in plain words, with a button to the step that fixes them.
 
-- command details
-- stdout
-- stderr
-- exit code
-- start and completion timestamps
-- output path
+Each run writes a local log to `run-logs/export-run-<timestamp>.log` in the app data folder: command, output, exit code, times and output path. The **History** panel lists the logs, filters and previews them, and can create a support bundle in `support-bundles/`. Review a bundle before sharing it, because logs can include folder and file names.
 
-Run details are written under the app data directory in `run-logs/export-run-<timestamp>.log`. The Vite development harness cannot execute exports and will show a desktop-app-required message instead.
-
-The preview card's result state summarizes each export in plain English, with suggested fixes on failure, and can open the exported folder directly. Log files are kept for the Activity drawer and error troubleshooting instead of being front-and-center in the happy path.
-
-While an export runs, the preview card shows the operation steps in plain language (tool check, folder check, saving messages, keeping a record) plus a collapsible live view of recent stdout/stderr lines; the complete output is preserved in the saved local log. Tool operations started from the Export tool drawer show the same step progress there.
-
-The Activity drawer lists saved local export and diagnostic logs when running inside the desktop app. Logs stay on the machine and can be searched by file, path, command, output folder, status, or exit code, then previewed or opened from the app for troubleshooting. Large log previews are capped in the UI; open the log file or create a support bundle when you need the complete file.
-
-The Activity drawer can also create a local support bundle under the app data directory in `support-bundles/support-bundle-<timestamp>/`. A bundle copies saved run and diagnostic logs and adds a manifest with system/exporter context plus a reminder to review logs before sharing.
-
-## Diagnostics
-
-The Export tool drawer combines app-level health checks with upstream exporter diagnostics. Health checks cover exporter detection, executable launch access, managed binary state, command configuration, and output-folder write access. When the desktop app and exporter binary are available, **Run a full check-up** executes `imessage-exporter -d`, streams recent process output into the drawer, and writes complete local troubleshooting details under `diagnostic-logs/diagnostic-run-<timestamp>.log`.
-
-Desktop health checks probe the selected output folder, or its existing parent folder when the export folder has not been created yet, by writing and removing a small temporary file. The Vite development harness reports this as a desktop-runtime-only check.
+**Test it with my messages** in the **Export tool** panel runs the exporter's own check-up (`imessage-exporter -d`) and writes that log to `diagnostic-logs/`.
 
 ## Verify
 
 ```powershell
 pnpm test
+pnpm test:ui
 pnpm build
 pnpm build:spenlio
 ```
 
-`pnpm build` runs TypeScript checks and creates the Vite production bundle. A full desktop package requires Rust/Cargo through the Tauri CLI.
+`pnpm test` runs the unit tests. `pnpm test:ui` builds both editions and drives the whole wizard in Microsoft Edge, with a fake desktop and the same content security policy as the packaged app. `pnpm build` runs TypeScript checks and creates the Vite production bundle. A full desktop package requires Rust/Cargo through the Tauri CLI.
 
 The Spenlio portable frontend can be built with `pnpm build:spenlio`. A full desktop Spenlio package uses:
 

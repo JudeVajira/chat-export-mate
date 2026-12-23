@@ -1,188 +1,122 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyExportPreferences,
-  createExportPreferences,
-  parseExportPreferences,
-} from "./preferences";
-import type { ExportOptions } from "./types";
+import { defaultExportOptions } from "./defaults";
+import { coerceExportPreferences, createExportPreferences, restoreExportOptions } from "./preferences";
+import type { ExportOptions, ExportPreferences } from "./types";
 
-const defaultOptions: ExportOptions = {
-  format: "html",
-  platform: "macOS",
-  outputPath: "~/imessage_export",
-  databasePath: "",
-  encryptedBackup: false,
-  attachmentRoot: "",
-  copyMethod: "full",
-  startDate: "",
-  endDate: "",
-  conversationFilter: "",
-  customName: "",
-  csvLayout: "spenlioCombined",
-  useCallerId: false,
-  noLazyImages: false,
-  ignoreDiskWarning: false,
-  noProgress: true,
-};
+const savedAt = "2026-06-27T09:00:00.000Z";
+const save = (changes: Partial<ExportOptions> = {}) =>
+  createExportPreferences({ ...defaultExportOptions, ...changes }, savedAt);
+
+/** Reads settings back the way the app does after a restart. */
+const reload = (value: unknown) => coerceExportPreferences(JSON.parse(JSON.stringify(value)));
+
+/** The same settings as an older version of the app would have written them. */
+function without(preferences: ExportPreferences, ...fields: Array<keyof ExportOptions>) {
+  const options: Record<string, unknown> = { ...preferences.options };
+  for (const field of fields) {
+    delete options[field];
+  }
+  return { ...preferences, options };
+}
 
 describe("export preferences", () => {
-  it("creates a normalized preference payload", () => {
-    expect(
-      createExportPreferences(
-        {
-          ...defaultOptions,
-          databasePath: undefined,
-          customName: undefined,
-          outputPath: "D:/Exports",
-        },
-        false,
-        "2026-06-27T09:00:00.000Z",
-      ),
-    ).toEqual({
+  it("fills in empty fields when saving", () => {
+    expect(save({ databasePath: undefined, customName: undefined, outputPath: "D:/Exports" })).toEqual({
       schemaVersion: 1,
-      dryRun: false,
-      savedAt: "2026-06-27T09:00:00.000Z",
-      options: {
-        ...defaultOptions,
-        databasePath: "",
-        customName: "",
-        outputPath: "D:/Exports",
-      },
+      savedAt,
+      options: { ...defaultExportOptions, databasePath: "", customName: "", outputPath: "D:/Exports" },
     });
   });
 
-  it("applies saved preferences over defaults", () => {
-    const preferences = createExportPreferences(
-      {
-        ...defaultOptions,
-        format: "txt",
-        platform: "iOS",
-        copyMethod: "disabled",
-        outputPath: "D:/Backups",
-      },
-      false,
-      "2026-06-27T09:00:00.000Z",
-    );
+  it("restores saved choices over the defaults", () => {
+    const changes = { format: "txt", platform: "iOS", copyMethod: "disabled" } as const;
 
-    expect(applyExportPreferences(defaultOptions, true, preferences)).toEqual({
-      dryRun: false,
-      options: {
-        ...defaultOptions,
-        format: "txt",
-        platform: "iOS",
-        copyMethod: "disabled",
-        outputPath: "D:/Backups",
-      },
+    expect(restoreExportOptions(defaultExportOptions, reload(save(changes)))).toEqual({
+      ...defaultExportOptions,
+      ...changes,
     });
+    expect(restoreExportOptions(defaultExportOptions, null)).toBe(defaultExportOptions);
   });
 
-  it("normalizes Windows extended path prefixes before saving or restoring", () => {
-    const preferences = createExportPreferences(
-      {
-        ...defaultOptions,
-        outputPath: "\\\\?\\D:\\Exports",
-        databasePath: "\\\\?\\D:\\Backups\\Device",
-        attachmentRoot: "\\\\?\\D:\\Attachments",
-      },
-      false,
-      "2026-06-27T09:00:00.000Z",
-    );
-
-    expect(preferences.options).toMatchObject({
-      outputPath: "D:\\Exports",
-      databasePath: "D:\\Backups\\Device",
-      attachmentRoot: "D:\\Attachments",
+  it("follows the calendar when a named range was saved", () => {
+    const savedInJune = save({
+      dateRange: "lastMonth",
+      startDate: "2026-05-01",
+      endDate: "2026-05-31",
     });
-    expect(parseExportPreferences(JSON.stringify(preferences))?.options).toMatchObject({
-      outputPath: "D:\\Exports",
-      databasePath: "D:\\Backups\\Device",
-      attachmentRoot: "D:\\Attachments",
-    });
-  });
 
-  it("returns fallbacks when no preference payload exists", () => {
-    expect(applyExportPreferences(defaultOptions, true, null)).toEqual({
-      dryRun: true,
-      options: defaultOptions,
-    });
-  });
-
-  it("parses valid stored JSON and rejects invalid payloads", () => {
-    const preferences = createExportPreferences(defaultOptions, true, "2026-06-27T09:00:00.000Z");
-
-    expect(parseExportPreferences(JSON.stringify(preferences))).toEqual(preferences);
-    expect(parseExportPreferences("{not-json")).toBeNull();
     expect(
-      parseExportPreferences(
-        JSON.stringify({
-          ...preferences,
-          options: {
-            ...preferences.options,
-            format: "pdf",
-          },
-        }),
-      ),
-    ).toBeNull();
+      restoreExportOptions(defaultExportOptions, savedInJune, new Date(2027, 0, 5)),
+    ).toMatchObject({ dateRange: "lastMonth", startDate: "2026-12-01", endDate: "2026-12-31" });
   });
 
-  it("accepts CSV as an app-owned export format", () => {
-    const preferences = createExportPreferences(
-      {
-        ...defaultOptions,
+  it("keeps exact dates exactly as chosen", () => {
+    const dates = { dateRange: "custom", startDate: "2026-05-04", endDate: "2026-05-09" } as const;
+
+    expect(
+      restoreExportOptions(defaultExportOptions, save(dates), new Date(2027, 0, 5)),
+    ).toMatchObject(dates);
+  });
+
+  it("reads settings saved before date ranges had names", () => {
+    const dated = without(save({ startDate: "2026-05-04" }), "dateRange");
+    const undated = without(save(), "dateRange");
+
+    expect(reload(dated)?.options.dateRange).toBe("custom");
+    expect(reload(undated)?.options.dateRange).toBe("all");
+  });
+
+  it.each(["spenlioCombined", "spenlioBySender", "transcriptLines"] as const)(
+    "keeps the %s CSV layout",
+    (csvLayout) => {
+      expect(reload(save({ format: "csv", csvLayout }))?.options).toMatchObject({
         format: "csv",
-      },
-      false,
-      "2026-06-27T09:00:00.000Z",
+        csvLayout,
+      });
+    },
+  );
+
+  it("gives settings from before CSV layouts the combined Spenlio one", () => {
+    expect(reload(without(save({ format: "csv" }), "csvLayout"))?.options.csvLayout).toBe(
+      "spenlioCombined",
     );
-
-    expect(parseExportPreferences(JSON.stringify(preferences))?.options.format).toBe("csv");
   });
 
-  it("defaults older preference payloads to the combined Spenlio CSV layout", () => {
-    const preferences = createExportPreferences(defaultOptions, false, "2026-06-27T09:00:00.000Z");
-    const olderOptions: Record<string, unknown> = { ...preferences.options };
-    delete olderOptions.csvLayout;
-    const olderPayload = {
-      ...preferences,
-      options: {
-        ...olderOptions,
-        format: "csv",
-      },
+  it("removes Windows path prefixes when saving and restoring", () => {
+    const plain = {
+      outputPath: "D:\\Exports",
+      databasePath: "D:\\Backups\\Device",
+      attachmentRoot: "D:\\Attachments",
+    };
+    const prefixed = {
+      outputPath: "\\\\?\\D:\\Exports",
+      databasePath: "\\\\?\\D:\\Backups\\Device",
+      attachmentRoot: "\\\\?\\D:\\Attachments",
     };
 
-    expect(parseExportPreferences(JSON.stringify(olderPayload))?.options.csvLayout).toBe("spenlioCombined");
+    expect(save(prefixed).options).toMatchObject(plain);
+    expect(
+      reload({ ...save(), options: { ...save().options, ...prefixed } })?.options,
+    ).toMatchObject(plain);
   });
 
-  it("keeps the selected CSV layout in preferences", () => {
-    const preferences = createExportPreferences(
-      {
-        ...defaultOptions,
-        format: "csv",
-        csvLayout: "spenlioBySender",
-      },
-      false,
-      "2026-06-27T09:00:00.000Z",
-    );
-
-    expect(parseExportPreferences(JSON.stringify(preferences))?.options.csvLayout).toBe("spenlioBySender");
+  it("rejects settings it can't trust", () => {
+    expect(coerceExportPreferences(null)).toBeNull();
+    expect(reload({ ...save(), schemaVersion: 2 })).toBeNull();
+    expect(reload({ ...save(), options: { ...save().options, format: "pdf" } })).toBeNull();
   });
 
-  it("does not serialize volatile backup password fields", () => {
-    const preferences = createExportPreferences(
-      {
-        ...defaultOptions,
+  it("never saves the backup password", () => {
+    const saved = JSON.stringify(
+      save({
         platform: "iOS",
-        databasePath: "C:/Users/Jude/Apple/MobileSync/Backup/device",
         encryptedBackup: true,
         backupPassword: "never-write-this",
-      } as ExportOptions & { backupPassword: string },
-      false,
-      "2026-06-27T09:00:00.000Z",
+      } as Partial<ExportOptions>),
     );
-    const serialized = JSON.stringify(preferences);
 
-    expect(preferences.options.encryptedBackup).toBe(true);
-    expect(serialized).not.toContain("never-write-this");
-    expect(serialized).not.toContain("backupPassword");
+    expect(saved).toContain('"encryptedBackup":true');
+    expect(saved).not.toContain("never-write-this");
+    expect(saved).not.toContain("backupPassword");
   });
 });
