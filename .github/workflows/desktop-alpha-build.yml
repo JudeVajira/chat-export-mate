@@ -65,6 +65,9 @@ jobs:
       - name: Run tests
         run: pnpm test
 
+      - name: Run interface tests
+        run: pnpm test:ui
+
       - name: Read package version
         id: package
         shell: pwsh
@@ -74,6 +77,9 @@ jobs:
 
       - name: Build ChatExportMate desktop bundle
         run: pnpm tauri build
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Collect ChatExportMate installer and portable app
         shell: pwsh

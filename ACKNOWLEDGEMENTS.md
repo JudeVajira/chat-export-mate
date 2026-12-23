@@ -21,6 +21,15 @@ from `imessage-exporter`. It does not try to be a replacement Messages exporter;
 format-specific features should stay narrow, local-first, and attributed to the
 upstream ecosystem they build on.
 
+## Design And Motion
+
+- [Gabarito](https://github.com/naipefoundry/gabarito), the headline typeface,
+  is bundled under the SIL Open Font License 1.1.
+- [Motion](https://github.com/motiondivision/motion) animates the interface.
+  License: MIT.
+- [Lucide](https://github.com/lucide-icons/lucide) provides the icons.
+  License: ISC.
+
 ## ChatExportMate License
 
 ChatExportMate is licensed under GPL-3.0-or-later. See [LICENSE](LICENSE) for

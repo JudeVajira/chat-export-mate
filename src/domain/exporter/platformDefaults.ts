@@ -9,10 +9,6 @@ export function isMacHost(snapshot: Pick<SystemSnapshot, "os">): boolean {
   return os === "macos" || os === "darwin";
 }
 
-export function shouldShowMacSourceChoice(snapshot: Pick<SystemSnapshot, "os">): boolean {
-  return isMacHost(snapshot);
-}
-
 export function alignSourcePlatformToHost(
   options: ExportOptions,
   snapshot: Pick<SystemSnapshot, "os">,
@@ -28,4 +24,11 @@ export function alignSourcePlatformToHost(
     encryptedBackup: nextPlatform === "iOS" ? options.encryptedBackup : false,
     attachmentRoot: nextPlatform === "iOS" ? "" : options.attachmentRoot,
   };
+}
+
+export function fileManagerName(snapshot: Pick<SystemSnapshot, "os"> | null): string {
+  if (snapshot && isMacHost(snapshot)) {
+    return "Finder";
+  }
+  return snapshot?.os.toLowerCase().includes("windows") ? "Explorer" : "the file manager";
 }

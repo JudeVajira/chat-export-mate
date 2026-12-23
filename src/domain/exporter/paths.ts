@@ -52,6 +52,17 @@ export function normalizeOptionalLocalPathForDisplay(path: string | null | undef
   return path ? normalizeLocalPathForDisplay(path) : "";
 }
 
+export function pathBasename(path: string): string {
+  const parts = normalizeLocalPathForDisplay(path).split(/[\\/]/u).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
+/** The folder a file sits in, for opening it in the file manager. */
+export function parentPath(path: string): string {
+  const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return separator > 0 ? path.slice(0, separator) : path;
+}
+
 function replaceAllText(value: string, search: string, replacement: string): string {
   return value.split(search).join(replacement);
 }

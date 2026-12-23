@@ -1,0 +1,582 @@
+/* One colour runs through the whole window and shifts with the chosen format. */
+.toned {
+  --tone-ink: light-dark(
+    color-mix(in oklch, var(--tone), black 6%),
+    color-mix(in oklch, var(--tone), white 52%)
+  );
+
+  height: 100%;
+  transition: --tone 0.5s ease-out;
+}
+
+.toned[data-tone="messages"] {
+  --tone: oklch(0.47 0.085 208);
+}
+
+.toned[data-tone="html"] {
+  --tone: oklch(0.48 0.145 258);
+}
+
+.toned[data-tone="txt"] {
+  --tone: oklch(0.42 0.065 300);
+}
+
+.toned[data-tone="csv"] {
+  --tone: oklch(0.47 0.105 155);
+}
+
+.app {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(500px, 1fr) minmax(0, 1.02fr);
+  height: 100%;
+}
+
+.desk {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 580px);
+  justify-content: center;
+  padding-inline: clamp(24px, 3.4vw, 60px);
+}
+
+.desk:has(.launch-warning) {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+}
+
+.launch-warning {
+  display: flex;
+  gap: 10px;
+}
+
+.app-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 60px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 700 17px/1 var(--display);
+  white-space: nowrap;
+}
+
+.brand svg {
+  width: 25px;
+  height: 25px;
+  fill: var(--tone);
+}
+
+.brand-arrow {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.app-menu {
+  display: flex;
+  align-items: center;
+  margin-right: -8px;
+}
+
+/* The trail of replies */
+
+.trail {
+  min-height: 52px;
+  padding-block: 8px;
+}
+
+.trail ol {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+/* Long answers give way, so every step stays in view. */
+.trail li {
+  min-width: 0;
+  max-width: 190px;
+}
+
+.reply {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 17px;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.reply--sent {
+  position: relative;
+  max-width: 100%;
+  background: var(--tone);
+  color: #fff;
+  isolation: isolate;
+  transform-origin: 100% 100%;
+}
+
+/* Above the tail, which reaches under the last letter. */
+.reply--sent span {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reply--sent:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--tone), black 14%);
+}
+
+.reply--sent::after,
+.choice-bubble::after {
+  position: absolute;
+  right: -7px;
+  bottom: 0;
+  width: 28px;
+  height: 24px;
+  background: inherit;
+  clip-path: path("M21 4C21 14 23.5 20.5 28 23.6C22.5 24.4 17.5 22.6 14 18.6L4 12Z");
+  content: "";
+}
+
+.reply--waiting {
+  padding-inline: 4px;
+  color: var(--ink-soft);
+}
+
+.reply--typing {
+  gap: 5px;
+  background: var(--reply);
+}
+
+.reply--typing i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A few beats, then still, so it never competes with reading. */
+  .reply--typing i {
+    animation: typing 1.1s ease-in-out 4;
+  }
+
+  .reply--typing i:nth-child(2) {
+    animation-delay: 0.14s;
+  }
+
+  .reply--typing i:nth-child(3) {
+    animation-delay: 0.28s;
+  }
+}
+
+@keyframes typing {
+  30% {
+    opacity: 0.45;
+    translate: 0 -4px;
+  }
+
+  60% {
+    translate: 0 0;
+  }
+}
+
+/* Steps */
+
+.pages {
+  display: grid;
+  align-content: start;
+  margin-inline: -10px;
+  padding: clamp(6px, (100vh - 650px) * 0.32, 120px) 10px 34px;
+  overflow: hidden auto;
+  /* Words fade out at the edge, a sign that there is more below. */
+  mask-image: linear-gradient(to top, transparent, #000 30px);
+  scrollbar-width: thin;
+}
+
+.step {
+  display: grid;
+  grid-area: 1 / 1;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.step-title {
+  font: 680 clamp(33px, 2vw + 14px, 44px) / 1.06 var(--display);
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+
+.step-lead {
+  max-width: 46ch;
+  margin-top: -4px;
+  color: var(--ink-soft);
+  font-size: 16px;
+  text-wrap: pretty;
+}
+
+.step-callout {
+  font-weight: 600;
+}
+
+.step-note {
+  max-width: 58ch;
+  color: var(--ink-soft);
+  font-size: 14px;
+  text-wrap: pretty;
+}
+
+.step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.promises {
+  display: grid;
+  gap: 9px;
+  margin-top: 10px;
+  font-size: 16px;
+}
+
+.promises li {
+  display: flex;
+  align-items: baseline;
+  gap: 11px;
+}
+
+.promises li::before {
+  flex: none;
+  width: 13px;
+  height: 10px;
+  border-radius: 5px 5px 5px 1px;
+  background: var(--tone);
+  content: "";
+}
+
+#step-welcome .step-title {
+  font-size: clamp(56px, 5.7vw, 84px);
+  font-weight: 740;
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+}
+
+#step-welcome .step-lead {
+  margin-top: 6px;
+  font-size: 18px;
+}
+
+/* Choices */
+
+.choices {
+  display: grid;
+  gap: 8px;
+  padding-right: 6px;
+}
+
+.choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 18px;
+  background: var(--reply);
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    scale 0.15s;
+}
+
+.choice:hover {
+  background: var(--reply-hover);
+}
+
+.choice:active {
+  scale: 0.99;
+}
+
+.choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice:has(:focus-visible) {
+  outline: 2.5px solid var(--tone-ink);
+  outline-offset: 3px;
+}
+
+.choice-bubble {
+  position: absolute;
+  inset: 0;
+  background: var(--tone);
+}
+
+.choice-text,
+.choice-aside {
+  position: relative;
+  pointer-events: none;
+  transition: color 0.16s;
+}
+
+.choice-text {
+  display: grid;
+  min-width: 0;
+}
+
+.choice-label {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.choice-detail,
+.choice-aside {
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.4;
+  transition: color 0.16s;
+}
+
+.choice-aside {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.choice.is-checked .choice-text,
+.choice.is-checked .choice-detail,
+.choice.is-checked .choice-aside {
+  color: #fff;
+}
+
+.choices--compact .choice {
+  min-height: 42px;
+  padding: 8px 16px;
+}
+
+.choices--compact .choice-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+
+.choices--compact .choice-label {
+  font-size: 15px;
+}
+
+.choices--compact .choice-detail {
+  font-size: 13px;
+}
+
+.follow-up {
+  margin: -4px -10px;
+  padding: 4px 10px;
+  overflow: clip;
+}
+
+.follow-up-title {
+  margin: 2px 0 8px;
+  font: 650 18px/1.2 var(--display);
+}
+
+/* Paths */
+
+.path-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.path {
+  display: flex;
+  min-width: 0;
+  font-size: 13.5px;
+  white-space: pre;
+}
+
+.path-start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.path-end {
+  flex: 0 0 auto;
+  max-width: 75%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.path-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
+
+#step-save .path-row,
+#step-saved .path-row,
+#step-stopped .path-row {
+  padding: 14px 18px 10px;
+  border-radius: 18px;
+  background: var(--reply);
+}
+
+#step-saved .path-row {
+  padding-bottom: 14px;
+}
+
+/* Tucked-away settings */
+
+.more summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  min-height: 32px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+
+.more summary:hover {
+  color: var(--ink);
+}
+
+.more .lucide-chevron-right,
+.history .lucide-chevron-right {
+  transition: rotate 0.2s ease-out;
+}
+
+.more[open] .lucide-chevron-right,
+.history details[open] .lucide-chevron-right {
+  rotate: 90deg;
+}
+
+.more-changed {
+  padding: 1px 9px;
+  border-radius: 9px;
+  background: var(--reply);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.more-body {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0 4px 24px;
+}
+
+.command {
+  display: grid;
+  gap: 4px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.command code {
+  overflow-wrap: anywhere;
+}
+
+.guide {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.guide .web-link .lucide,
+.about-links .lucide {
+  width: 12px;
+  height: 12px;
+  margin-left: 4px;
+}
+
+.how-to {
+  display: grid;
+  gap: 10px;
+  max-width: 52ch;
+  counter-reset: how-to;
+}
+
+.how-to li {
+  display: block;
+  position: relative;
+  padding-left: 30px;
+  counter-increment: how-to;
+}
+
+.how-to li::before {
+  position: absolute;
+  left: 0;
+  color: var(--tone-ink);
+  font: 700 17px/1.35 var(--display);
+  content: counter(how-to);
+  /* The list already says which step it is; screen readers would read "1Press". */
+  content: counter(how-to) / "";
+}
+
+.guide p {
+  color: var(--ink-soft);
+}
+
+/* The export itself */
+
+.run-status {
+  max-width: 44ch;
+  min-height: 3em;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.run-clock {
+  font: 600 64px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.more--plain summary {
+  list-style: revert;
+  display: list-item;
+}
+
+.step pre,
+.overlay pre {
+  max-height: 220px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--reply);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 92px;
+  padding-bottom: 8px;
+}
+
+.nudge {
+  color: var(--bad);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}

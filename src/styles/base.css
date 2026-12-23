@@ -1,0 +1,373 @@
+@property --tone {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #17697a;
+}
+
+/* How far a message on the phone has lit up. Separate from its colours, so those can still follow
+   the window's tone without a delay of their own. */
+@property --lit {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --desk: light-dark(oklch(0.988 0.003 220), oklch(0.205 0.012 230));
+  --reply: light-dark(oklch(0.952 0.007 220), oklch(0.275 0.014 230));
+  --reply-hover: light-dark(oklch(0.925 0.011 220), oklch(0.32 0.016 230));
+  --line: light-dark(oklch(0.885 0.01 220), oklch(0.36 0.016 230));
+  --control-line: light-dark(oklch(0.62 0.02 220), oklch(0.6 0.02 230));
+  --ink: light-dark(oklch(0.235 0.022 225), oklch(0.955 0.005 220));
+  --ink-soft: light-dark(oklch(0.46 0.022 225), oklch(0.76 0.014 225));
+  --paper: light-dark(#fff, oklch(0.245 0.013 230));
+  --paper-soft: light-dark(oklch(0.945 0.006 220), oklch(0.325 0.015 230));
+  --bad: light-dark(oklch(0.5 0.17 27), oklch(0.78 0.12 25));
+  --bad-wash: light-dark(oklch(0.965 0.018 25), oklch(0.29 0.045 25));
+  --good-wash: light-dark(oklch(0.96 0.025 165), oklch(0.29 0.035 170));
+
+  --display: "Gabarito Variable", "Segoe UI Variable Display", system-ui, sans-serif;
+  --text: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
+  --mono: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace;
+
+  background: var(--desk);
+  color: var(--ink);
+  font: 400 15px/1.5 var(--text);
+  -webkit-font-smoothing: antialiased;
+  scrollbar-color: var(--control-line) transparent;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+ol,
+ul,
+dl,
+dd,
+pre {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+body {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+#root {
+  height: 100%;
+}
+
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 0.86em;
+}
+
+a {
+  color: var(--tone-ink);
+  text-underline-offset: 3px;
+}
+
+svg {
+  flex: none;
+}
+
+/* Icons sit slightly smaller than the text they belong to. */
+.lucide {
+  width: 1.15em;
+  height: 1.15em;
+  stroke-width: 2;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--tone-ink);
+  outline-offset: 2px;
+}
+
+[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
+::selection {
+  background: var(--tone);
+  color: #fff;
+}
+
+/* Buttons */
+
+.primary-button,
+.soft-button,
+.quiet-button,
+.link-button,
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    scale 0.15s;
+}
+
+.primary-button:active,
+.soft-button:active:not(:disabled),
+.quiet-button:active,
+.icon-button:active {
+  scale: 0.97;
+}
+
+/* No colour transition here: it would lag behind the window's own colour change. */
+.primary-button {
+  min-height: 36px;
+  padding: 0 18px;
+  background: var(--tone);
+  color: #fff;
+  font-weight: 600;
+  transition: scale 0.15s;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--tone), black 14%);
+}
+
+.primary-button--large {
+  min-height: 48px;
+  padding: 0 26px;
+  font: 650 17px/1 var(--display);
+  letter-spacing: 0.005em;
+}
+
+.primary-button .lucide {
+  transition: translate 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+.primary-button:hover .lucide {
+  translate: 3px 0;
+}
+
+.soft-button {
+  min-height: 34px;
+  padding: 0 14px;
+  background: var(--reply);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.soft-button--large {
+  min-height: 48px;
+  padding: 0 20px;
+  font-size: 15px;
+}
+
+.soft-button:hover:not(:disabled) {
+  background: var(--reply-hover);
+}
+
+.soft-button:disabled,
+.primary-button:disabled {
+  opacity: 0.55;
+}
+
+.quiet-button {
+  position: relative;
+  min-height: 34px;
+  padding: 0 11px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.quiet-button:hover,
+.icon-button:hover {
+  background: var(--reply);
+  color: var(--ink);
+}
+
+.icon-button {
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--ink-soft);
+}
+
+.link-button {
+  gap: 6px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--tone-ink);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+/* Fields */
+
+.field {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+}
+
+.field > span:first-child,
+.field > label {
+  color: var(--ink-soft);
+  font-weight: 550;
+}
+
+.field input,
+.field select,
+.search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 11px;
+  background: var(--paper);
+  font-size: 15px;
+}
+
+.field input:focus-visible,
+.field select:focus-visible,
+.search input:focus-visible {
+  outline-offset: 0;
+}
+
+::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.field-hint {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.input-group {
+  position: relative;
+}
+
+.input-group input {
+  padding-right: 46px;
+}
+
+.input-group .icon-button {
+  position: absolute;
+  inset: 3px 4px auto auto;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 14px;
+}
+
+.check input {
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--tone);
+}
+
+/* Notes */
+
+.problem,
+.good-news {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--bad-wash);
+  font-size: 14px;
+}
+
+.good-news {
+  background: var(--good-wash);
+}
+
+.problem code {
+  overflow-wrap: anywhere;
+}
+
+.problem > code {
+  display: block;
+  margin-block: 4px 6px;
+}
+
+.problem .soft-button {
+  margin-top: 10px;
+}
+
+.quiet-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 3s;
+  }
+}

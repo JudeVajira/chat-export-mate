@@ -3,17 +3,18 @@ import type { ExportOptions } from "./types";
 import {
   alignSourcePlatformToHost,
   defaultSourcePlatformForHost,
-  shouldShowMacSourceChoice,
+  fileManagerName,
 } from "./platformDefaults";
 
 const baseOptions: ExportOptions = {
   format: "html",
   platform: "macOS",
-  outputPath: "~/imessage_export",
+  outputPath: "~/My messages",
   databasePath: "",
   encryptedBackup: false,
   attachmentRoot: "/Users/me/Library/Messages/Attachments",
   copyMethod: "full",
+  dateRange: "all",
   startDate: "",
   endDate: "",
   conversationFilter: "",
@@ -28,13 +29,17 @@ const baseOptions: ExportOptions = {
 describe("platformDefaults", () => {
   it("defaults Windows hosts to iPhone backup sources", () => {
     expect(defaultSourcePlatformForHost({ os: "windows" })).toBe("iOS");
-    expect(shouldShowMacSourceChoice({ os: "windows" })).toBe(false);
   });
 
   it("keeps Mac hosts on Mac Messages sources", () => {
     expect(defaultSourcePlatformForHost({ os: "macos" })).toBe("macOS");
     expect(defaultSourcePlatformForHost({ os: "darwin" })).toBe("macOS");
-    expect(shouldShowMacSourceChoice({ os: "macos" })).toBe(true);
+  });
+
+  it("names the file manager people know", () => {
+    expect(fileManagerName({ os: "windows" })).toBe("Explorer");
+    expect(fileManagerName({ os: "macos" })).toBe("Finder");
+    expect(fileManagerName(null)).toBe("the file manager");
   });
 
   it("aligns an empty Windows source to iPhone backup and clears Mac-only attachment roots", () => {

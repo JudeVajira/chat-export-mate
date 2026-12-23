@@ -6,7 +6,8 @@ export type AttachmentCopyMethod = "disabled" | "clone" | "basic" | "full";
 
 export type CsvExportLayout = "spenlioCombined" | "spenlioBySender" | "transcriptLines";
 
-export type DiagnosticState = "passed" | "warning" | "action";
+/** `custom` keeps the exact dates; every other range is worked out again each time it is used. */
+export type DateRange = "all" | "thisMonth" | "lastMonth" | "thisYear" | "custom";
 
 export interface ExportOptions {
   format: ExportFormat;
@@ -16,7 +17,10 @@ export interface ExportOptions {
   encryptedBackup: boolean;
   attachmentRoot?: string;
   copyMethod: AttachmentCopyMethod;
+  dateRange: DateRange;
+  /** First day to include, as YYYY-MM-DD. */
   startDate?: string;
+  /** Last day to include, as YYYY-MM-DD. */
   endDate?: string;
   conversationFilter?: string;
   customName?: string;
@@ -30,7 +34,6 @@ export interface ExportOptions {
 export interface ExportPreferences {
   schemaVersion: 1;
   options: ExportOptions;
-  dryRun: boolean;
   savedAt: string;
 }
 
@@ -64,16 +67,29 @@ export interface ExportRunResult {
   stderr: string;
   exitCode?: number | null;
   success: boolean;
+  cancelled: boolean;
   startedAt: string;
   completedAt: string;
+  /** Empty when the log could not be written. */
   logPath: string;
   outputPath: string;
   csvPath?: string | null;
+  rowCount?: number | null;
+  fileCount?: number | null;
+  senderCount?: number | null;
+  /** Conversations the export tool wrote. It also reports success when nothing matched. */
+  conversationCount?: number | null;
+  /** Photos left in Apple's HEIC format because nothing could convert them. */
+  heicCount?: number | null;
 }
 
 export interface OutputAccessCheck {
   path: string;
   resolvedPath: string;
+  /** Where the export will really go: the chosen folder, or a new one inside it. */
+  exportPath: string;
+  /** The file or folder from an earlier export that this one replaces. */
+  replaces?: string | null;
   writable: boolean;
   checkedAt: string;
   detail: string;
@@ -92,6 +108,7 @@ export interface DiagnosticRunResult {
   success: boolean;
   startedAt: string;
   completedAt: string;
+  /** Empty when the log could not be written. */
   logPath: string;
 }
 
@@ -115,7 +132,10 @@ export interface StoredLogEntry {
   fileName: string;
   path: string;
   command?: string | null;
+  /** The format chosen in the app. Missing from logs written before v2. */
+  format?: string | null;
   success?: boolean | null;
+  cancelled?: boolean;
   exitCode?: number | null;
   startedAt?: string | null;
   completedAt?: string | null;
@@ -143,6 +163,10 @@ export interface IphoneBackupCandidate {
   rootPath: string;
   source: string;
   displayName: string;
+  /** The name set on the phone, when the backup says. */
+  deviceName?: string | null;
+  /** `null` when the backup does not say. */
+  encrypted?: boolean | null;
   lastModified?: number | null;
   relocated: boolean;
 }
@@ -154,35 +178,10 @@ export interface ValidationIssue {
   message: string;
 }
 
-export interface ReleaseAsset {
-  name: string;
-  browser_download_url: string;
-  size?: number;
-}
-
-export interface GitHubReleaseResponse {
-  tag_name: string;
-  html_url: string;
-  published_at?: string;
-  assets: ReleaseAsset[];
-}
-
 export interface ExporterRelease {
   version: string;
   releaseUrl: string;
   publishedAt?: string;
-  assets: ReleaseAsset[];
-}
-
-export interface RuntimeTarget {
-  os: "windows" | "macos" | "linux" | "unknown";
-  arch: "x64" | "arm64" | "unknown";
-}
-
-export interface SelectedReleaseAsset {
-  asset: ReleaseAsset;
-  targetTriple: string;
-  archive: boolean;
 }
 
 export interface SystemSnapshot {
@@ -191,7 +190,8 @@ export interface SystemSnapshot {
   family: string;
   default_exporter_name: string;
   executable_path?: string | null;
-  launch_warning?: string | null;
+  /** Opened from inside its ZIP file, so nothing it saves next to itself would last. */
+  inside_zip?: boolean;
 }
 
 export interface ExporterProbe {
@@ -204,20 +204,11 @@ export interface ExporterProbe {
   source?: string;
 }
 
-export interface CachedReleaseAsset {
-  id: string;
-  version: string;
-  fileName: string;
-  path: string;
-  size: number;
-}
-
 export interface ManagedExporterState {
   installRoot: string;
   activePath?: string | null;
   activeVersion?: string | null;
   installedVersions: string[];
-  cachedAssets?: CachedReleaseAsset[];
   error?: string | null;
 }
 
@@ -234,19 +225,4 @@ export interface ManagedInstallResult {
 export interface ManagedActivationResult {
   probe: ExporterProbe;
   state: ManagedExporterState;
-}
-
-export interface DiagnosticItem {
-  id: string;
-  label: string;
-  detail: string;
-  state: DiagnosticState;
-}
-
-export interface FriendlyError {
-  title: string;
-  explanation: string;
-  likelyCause: string;
-  suggestedFix: string;
-  rawDetails?: string;
 }

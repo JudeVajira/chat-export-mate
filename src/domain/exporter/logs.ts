@@ -1,95 +1,60 @@
-import type { DiagnosticState, StoredLogDetail, StoredLogEntry } from "./types";
+import type { StoredLogEntry } from "./types";
+
+export type LogStatus = "saved" | "stopped" | "failed" | "unknown";
 
 export function sortStoredLogs(logs: StoredLogEntry[]): StoredLogEntry[] {
-  return [...logs].sort((left, right) => {
-    const timestampComparison = logTimestamp(right) - logTimestamp(left);
-    if (timestampComparison !== 0) {
-      return timestampComparison;
-    }
-
-    return right.fileName.localeCompare(left.fileName);
-  });
+  return [...logs].sort(
+    (left, right) =>
+      logTimestamp(right) - logTimestamp(left) || right.fileName.localeCompare(left.fileName),
+  );
 }
 
 export function filterStoredLogs(logs: StoredLogEntry[], query: string): StoredLogEntry[] {
-  const terms = normalizeSearchText(query).split(" ").filter(Boolean);
-  if (terms.length === 0) {
-    return logs;
-  }
-
-  return logs.filter((log) => {
-    const haystack = buildStoredLogSearchText(log);
-    return terms.every((term) => haystack.includes(term));
-  });
+  const terms = query.toLowerCase().split(/\s+/u).filter(Boolean);
+  return terms.length === 0
+    ? logs
+    : logs.filter((log) => {
+        const text = searchText(log);
+        return terms.every((term) => text.includes(term));
+      });
 }
 
+export function logStatus(log: StoredLogEntry): LogStatus {
+  if (log.success) {
+    return "saved";
+  }
+  if (log.cancelled) {
+    return "stopped";
+  }
+  return log.success === false ? "failed" : "unknown";
+}
+
+/** Says what a run made, going by the command it recorded. */
 export function describeStoredLog(log: StoredLogEntry): string {
-  const subject = log.kind === "diagnostic" ? "Diagnostics" : "Export";
-  const status = log.success === false ? "failed" : log.success === true ? "completed" : "recorded";
-  const exitCode =
-    log.exitCode === null || log.exitCode === undefined
-      ? "without an exit code"
-      : `with exit code ${log.exitCode}`;
-
-  return `${subject} ${status} ${exitCode}`;
-}
-
-export function storedLogState(log: StoredLogEntry): DiagnosticState {
-  return log.success === false ? "warning" : "passed";
-}
-
-export function describeStoredLogPreview(detail: StoredLogDetail): string {
-  const size = formatByteSize(detail.size);
-  return detail.truncated
-    ? `Previewing the first ${size}; open the log for the complete file.`
-    : `Previewing the complete ${size} local log.`;
-}
-
-export function formatByteSize(size: number): string {
-  if (!Number.isFinite(size) || size < 0) {
-    return "unknown size";
+  if (log.kind === "diagnostic") {
+    return "Check-up";
   }
 
-  if (size < 1024) {
-    return `${size} B`;
+  const command = log.command ?? "";
+  if (/structured export/iu.test(command)) {
+    return /sender/iu.test(command) ? "Spenlio CSV per sender" : "Spenlio CSV";
   }
 
-  const kib = size / 1024;
-  if (kib < 1024) {
-    return `${formatDecimal(kib)} KiB`;
+  if (log.format === "csv") {
+    return "Spreadsheet";
   }
-
-  return `${formatDecimal(kib / 1024)} MiB`;
+  const format = log.format ?? /(?:^|\s)-f\s+(\w+)/u.exec(command)?.[1];
+  return format === "html" ? "Web pages" : format === "txt" ? "Plain text" : "Export";
 }
 
-function logTimestamp(log: StoredLogEntry): number {
+export function logTimestamp(log: StoredLogEntry): number {
   const timestamp = Number(log.startedAt);
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-function buildStoredLogSearchText(log: StoredLogEntry): string {
-  return normalizeSearchText(
-    [
-      log.kind,
-      log.fileName,
-      log.path,
-      log.command,
-      log.outputPath,
-      log.success === true ? "completed success passed" : null,
-      log.success === false ? "failed error warning review" : null,
-      log.success === null || log.success === undefined ? "recorded unknown" : null,
-      log.exitCode === null || log.exitCode === undefined ? null : `exit ${log.exitCode}`,
-      describeStoredLog(log),
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
-}
-
-function normalizeSearchText(value: string): string {
-  return value.toLowerCase().replace(/\s+/g, " ").trim();
-}
-
-function formatDecimal(value: number): string {
-  return value >= 10 ? value.toFixed(0) : value.toFixed(1);
+function searchText(log: StoredLogEntry): string {
+  return [describeStoredLog(log), logStatus(log), log.fileName, log.command, log.outputPath]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
 }

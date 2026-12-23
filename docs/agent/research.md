@@ -4,13 +4,15 @@ title: Repo Research
 description: Reusable external references for ChatExportMate.
 scope: repo-wide
 status: active
-tags: [tauri, tailwind, imessage-exporter, github-releases]
-last_checked: 2026-06-29
+tags: [tauri, motion, imessage-exporter, github-releases, csp]
+last_checked: 2026-12-23
 sources:
   - https://tauri.app/develop/calling-rust/
   - https://v2.tauri.app/reference/javascript/api/namespacepath/
   - https://v2.tauri.app/plugin/dialog/
-  - https://tailwindcss.com/docs/installation/using-vite
+  - https://github.com/motiondivision/motion
+  - https://fontsource.org/fonts/gabarito
+  - https://github.com/ReagentX/imessage-exporter/blob/4.2.0/imessage-exporter/src/app/options.rs
   - https://support.apple.com/guide/mac-help/change-privacy-security-settings-on-mac-mchl211c911f/mac
   - https://support.apple.com/en-us/108967
   - https://support.apple.com/en-us/108809
@@ -46,10 +48,21 @@ related:
   Why it matters: Confirms the desktop plugin used for native file and folder pickers in the export setup flow.
   Last checked: 2026-06-27 13:16 +05:30
 
-- Title: Tailwind CSS - Install with Vite
-  URL: https://tailwindcss.com/docs/installation/using-vite
-  Why it matters: Confirms the current Vite integration path using `tailwindcss` and `@tailwindcss/vite`.
-  Last checked: 2026-06-27 12:03 +05:30
+- Title: Motion for React
+  URL: https://github.com/motiondivision/motion
+  Why it matters: Animates the wizard and its preview.
+  Last checked: 2026-12-23 +05:30
+  Notes: Read from the installed 15.0.3 source. `AnimatePresence mode="popLayout"` adds a `<style>` element, which the production CSP blocks.
+
+- Title: Gabarito on Fontsource
+  URL: https://fontsource.org/fonts/gabarito
+  Why it matters: Headline typeface, bundled with the app so nothing is fetched at run time. SIL Open Font License 1.1.
+  Last checked: 2026-12-23 +05:30
+
+- Title: imessage-exporter 4.2.0 option validation
+  URL: https://github.com/ReagentX/imessage-exporter/blob/4.2.0/imessage-exporter/src/app/options.rs
+  Why it matters: `validate_path` refuses an export folder that already holds files of the same type, which is why repeat exports get their own folder.
+  Last checked: 2026-12-23 +05:30
 
 - Title: Apple macOS privacy and security settings
   URL: https://support.apple.com/guide/mac-help/change-privacy-security-settings-on-mac-mchl211c911f/mac
@@ -60,6 +73,26 @@ related:
   URL: https://support.apple.com/en-us/108967
   Why it matters: Confirms beginner-facing local iPhone backup guidance, including Windows Apple Devices/iTunes backup flow, Trust This Computer, encrypted backup option, Back Up Now, and locating backups through Manage Backups / Show in Explorer.
   Last checked: 2026-06-28 22:28 +05:30
+
+- Title: Apple Support - If you can't remember the password for an encrypted backup
+  URL: https://support.apple.com/en-us/108313
+  Why it matters: Source for the "I don't know the password" steps. Reset All Settings removes the backup password and keeps messages, photos and apps. Older encrypted backups stay locked.
+  Last checked: 2026-12-23 09:49 +05:30
+
+- Title: iPhone User Guide - Reset iPhone settings to their defaults
+  URL: https://support.apple.com/guide/iphone/iphea1c2fe48/ios
+  Why it matters: Lists what Reset All Settings removes (network settings, Apple Pay cards, location and privacy settings; no data or media) and warns that Erase All Content and Settings removes everything. Both facts are in the password help.
+  Last checked: 2026-12-23 10:18 +05:30
+
+- Title: Apple Devices in the Microsoft Store
+  URL: https://apps.microsoft.com/detail/9NP83LWLPZ9K
+  Why it matters: The app that makes iPhone backups on Windows, linked from the backup guide.
+  Last checked: 2026-12-23 09:50 +05:30
+
+- Title: ImageMagick downloads
+  URL: https://imagemagick.org/download/#windows
+  Why it matters: Linked from the saved page when HEIC photos were not converted. The guide names the heading "Recommended for 64-Bit Windows". The older `script/download.php` address only redirects.
+  Last checked: 2026-12-23 10:00 +05:30
 
 - Title: Apple Support - Locate iPhone backups
   URL: https://support.apple.com/en-us/108809
@@ -84,8 +117,8 @@ related:
 - Title: imessage-exporter binary documentation
   URL: https://raw.githubusercontent.com/ReagentX/imessage-exporter/develop/imessage-exporter/README.md
   Why it matters: Source for supported CLI flags, formats, platform/source arguments, diagnostics, and examples used by command generation.
-  Last checked: 2026-06-29 13:02 +05:30
-  Notes: Rechecked iOS backup handling. Upstream documents encrypted backup support through `--cleartext-password` or an interactive password prompt. ChatExportMate uses the prompt path by piping the current-run password through stdin and must not use `--cleartext-password` in the normal app flow.
+  Last checked: 2026-12-23 10:00 +05:30
+  Notes: Upstream takes the backup password through `--cleartext-password` or an interactive prompt. Version 4.2.0 refuses the prompt unless stdin is a terminal, so piping the password never worked; `terminal.rs` runs it in a hidden terminal instead. It also refuses an encrypted backup without a contacts database, and writes the decrypted Messages database to the temp folder while it runs. ChatExportMate must not use `--cleartext-password` in the normal app flow.
 
 - Title: imessage-exporter releases
   URL: https://github.com/ReagentX/imessage-exporter/releases
