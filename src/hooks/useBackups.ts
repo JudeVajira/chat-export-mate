@@ -7,6 +7,7 @@ import {
   listIphoneBackups,
   selectBackupFolder,
 } from "../services/tauriBridge";
+import type { OptionChanges } from "./useExportOptions";
 import type { Notify } from "./useToasts";
 
 /** Finds iPhone backups on this computer and keeps track of the chosen one. */
@@ -17,7 +18,7 @@ export function useBackups({
   notify,
 }: {
   options: ExportOptions;
-  update: (changes: Partial<ExportOptions>) => void;
+  update: (changes: OptionChanges) => void;
   ready: boolean;
   notify: Notify;
 }) {
@@ -94,10 +95,15 @@ export function useBackups({
         setMissingPath(backup ? null : path);
         if (backup) {
           // The folder can answer to another name than the saved one, such as through a shortcut.
-          update({
-            databasePath: backupPath(backup),
-            ...(backup.encrypted == null ? {} : { encryptedBackup: backup.encrypted }),
-          });
+          // Another backup may have been picked while this one was read.
+          update((current) =>
+            current.databasePath === path
+              ? {
+                  databasePath: backupPath(backup),
+                  ...(backup.encrypted == null ? {} : { encryptedBackup: backup.encrypted }),
+                }
+              : {},
+          );
         }
       });
     return () => {

@@ -217,6 +217,7 @@ test.describe("CSV", () => {
 
     await expect(app.question).toHaveText("Nothing with that name");
     await expect(app.page.getByText("“Mum”")).toBeVisible();
+    await expect(app.button("Copy details")).toBeVisible();
     await app.button("Save everyone").click();
     await expect.poll(async () => (await app.calls("execute_exporter")).length).toBe(2);
     expect(await app.exported()).toMatchObject({ conversationFilter: "" });
@@ -533,36 +534,37 @@ test.describe("when something goes wrong, the button puts it right", () => {
     await expect.poll(async () => (await app.calls("install_latest_exporter")).length).toBe(2);
   });
 
-  test("only names buttons that are there", async ({ openApp }) => {
-    for (const [scenario, how] of [
-      ["Not enough free disk space", {}],
-      ["Not enough free disk space", { format: "csv" }],
-      ["Selected filter `Zed` does not match any participants!", {}],
-      ["Access is denied. (os error 5)", {}],
-      ["Manifest.db: no such file or directory", {}],
-      ["No text transcript files were found", { dateRange: "lastMonth" }],
-      ["No text transcript files were found", {}],
-      ["Failed to convert image: imagemagick", {}],
-      ["Supplied --attachment-root `/Volumes/Old` does not exist!", {}],
-      ["No terminal available to prompt for the iOS backup password", {}],
-      ["No text transcript files were found", { conversationFilter: "Zed" }],
-      ["a brand new failure", {}],
-    ] as const) {
-      const app = await openApp(failing(scenario, how));
+  for (const [problem, options] of [
+    ["Not enough free disk space", {}],
+    ["Not enough free disk space", { format: "csv" }],
+    ["Selected filter `Zed` does not match any participants!", {}],
+    ["Access is denied. (os error 5)", {}],
+    ["Manifest.db: no such file or directory", {}],
+    ["No text transcript files were found", { dateRange: "lastMonth" }],
+    ["No text transcript files were found", {}],
+    ["No text transcript files were found", { conversationFilter: "Zed" }],
+    ["Failed to convert image: imagemagick", {}],
+    ["Supplied --attachment-root `/Volumes/Old` does not exist!", {}],
+    ["No terminal available to prompt for the iOS backup password", {}],
+    ["a brand new failure", {}],
+  ] as const) {
+    test(`only names buttons that are there: ${problem} ${JSON.stringify(options)}`, async ({
+      openApp,
+    }) => {
+      const app = await openApp(failing(problem, options));
       await start(app);
-      await expect(app.page.locator(".how-to li").first()).toBeVisible();
-      const steps = await app.page.locator(".how-to li").allInnerTexts();
-      const pressed = steps.join(" ").includes("Press") || steps.join(" ").includes("press");
-      expect(pressed, scenario).toBe(true);
+      const steps = app.page.locator(".how-to li");
+      await expect(steps.first()).toBeVisible();
+      expect((await steps.allInnerTexts()).join(" ")).toMatch(/press/iu);
 
-      for (const step of await app.page.locator(".how-to li").all()) {
+      for (const step of await steps.all()) {
         if (/press/iu.test(await step.innerText())) {
           const name = await step.locator("strong").first().innerText();
-          await expect(app.button(name), `${scenario}: ${name}`).toBeVisible();
+          await expect(app.button(name), name).toBeVisible();
         }
       }
-    }
-  });
+    });
+  }
 
   test("something this app has never seen", async ({ openApp, page }) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -575,19 +577,19 @@ test.describe("when something goes wrong, the button puts it right", () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("a brand new failure");
   });
 
-  test("the instructions never use technical words", async ({ openApp }) => {
-    for (const problem of [
-      "Operation not permitted (os error 1)",
-      "Manifest.db: no such file or directory",
-      "Failed to convert image: imagemagick",
-    ]) {
+  for (const problem of [
+    "Operation not permitted (os error 1)",
+    "Manifest.db: no such file or directory",
+    "Failed to convert image: imagemagick",
+  ]) {
+    test(`the instructions never use technical words: ${problem}`, async ({ openApp }) => {
       const app = await openApp(failing(problem));
       await start(app);
       await expect(app.page.locator(".how-to li").first()).toBeVisible();
       const page = await app.page.locator("form.step:not([inert])").innerText();
       expect(page).not.toMatch(/os error|manifest|imagemagick|stderr|exporter/iu);
-    }
-  });
+    });
+  }
 
   test("the app is still inside its ZIP file", async ({ openApp }) => {
     const app = await openApp({ ...returning, insideZip: true });
@@ -767,13 +769,15 @@ test.describe("comfort", () => {
     }));
     const app = await openApp({ backups: many, savedOptions: { databasePath: many[0].path } });
     await app.page.getByText("I don't know the password").click();
-    await app.page.locator(".pages").evaluate((element) => element.scrollTo(0, 400));
+    const pages = app.page.locator(".pages");
+    await pages.evaluate((element) => element.scrollTo(0, 400));
+    expect(await pages.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 
     await app.trail("Messages").click();
 
     await expect(app.question).toHaveText("Where are your messages?");
     await expect(app.question).toBeInViewport({ ratio: 1 });
-    expect(await app.page.locator(".pages").evaluate((element) => element.scrollTop)).toBe(0);
+    expect(await pages.evaluate((element) => element.scrollTop)).toBe(0);
   });
 
   test("a double-click counts once", async ({ openApp }) => {

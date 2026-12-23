@@ -16,7 +16,7 @@ import type { Notify } from "./useToasts";
 
 const SAVE_DELAY = 500;
 
-type OptionChanges =
+export type OptionChanges =
   | Partial<ExportOptions>
   | ((current: ExportOptions) => Partial<ExportOptions>);
 

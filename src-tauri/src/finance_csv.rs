@@ -248,6 +248,8 @@ impl<R: Read> Read for RollbackJournalReader<R> {
 
 fn describe_backup_access_error(error: BackupError) -> String {
     match error {
+        // Unlocking writes a file, which can fail without anything being wrong with the password.
+        BackupError::Crypto(cause) if cause.contains("os error") => cause,
         BackupError::PasswordOrKeyIncorrect
         | BackupError::PasswordOrKeyRequired
         | BackupError::Crypto(_) => {
@@ -1162,6 +1164,11 @@ mod tests {
         assert_eq!(
             describe_backup_access_error(BackupError::PasswordOrKeyIncorrect),
             "The backup password did not work, or the backup could not be unlocked. Re-enter the password and try again."
+        );
+        let full = "There is not enough space on the disk. (os error 112)";
+        assert_eq!(
+            describe_backup_access_error(BackupError::Crypto(full.to_string())),
+            full
         );
         // The password is checked first, so this is a damaged backup and not a wrong password.
         assert!(

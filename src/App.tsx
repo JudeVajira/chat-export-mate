@@ -224,7 +224,7 @@ export default function App() {
           { label: "Change the dates", run: () => open("range") },
           {
             label: "Try all dates",
-            hint: "In a hurry? “Try all dates” saves everything in this backup.",
+            hint: "In a hurry? Press “Try all dates” to get the messages from every day.",
             run: () => save({ dateRange: "all", startDate: "", endDate: "" }),
           },
         ];
