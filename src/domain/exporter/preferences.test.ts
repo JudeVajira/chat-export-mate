@@ -119,4 +119,17 @@ describe("export preferences", () => {
     expect(saved).not.toContain("never-write-this");
     expect(saved).not.toContain("backupPassword");
   });
+
+  it("keeps one signature when an earlier version saved two", () => {
+    const saved = createExportPreferences({
+      ...defaultExportOptions,
+      customName: "Jo",
+      useCallerId: true,
+    });
+
+    expect(coerceExportPreferences(saved)?.options).toMatchObject({
+      customName: "",
+      useCallerId: true,
+    });
+  });
 });

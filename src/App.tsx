@@ -87,16 +87,18 @@ export default function App() {
   const backups = useBackups({ options, update, ready, notify });
   const folder = useOutputFolder(options, ready);
   const tool = useExporterTool({ enabled: !isSpenlioEdition, snapshot });
-  const [password, setPassword] = useState("");
+  // A password belongs to one backup, so picking another one starts with an empty box.
+  const [typed, setTyped] = useState({ backup: "", password: "" });
+  const password = typed.backup === options.databasePath ? typed.password : "";
   const [panel, setPanel] = useState<Panel>(null);
-  const history = useHistory(panel === "history", notify);
+  const history = useHistory(panel === "history");
   const run = useExportRun({
     options,
     password,
     tool,
     checkFolder: folder.check,
     onFinished: () => {
-      setPassword("");
+      setTyped({ backup: "", password: "" });
       folder.refresh();
     },
   });
@@ -144,9 +146,9 @@ export default function App() {
       return;
     }
     update((current) => rollDateRange(current));
-    if (step === "source") {
-      void backups.refresh();
-    } else if (step === "save") {
+    // On every step, because a backup made in the meantime may have a password now.
+    void backups.refresh(true);
+    if (step === "save") {
       folder.refresh();
     }
   });
@@ -236,7 +238,16 @@ export default function App() {
           },
         ];
       case "password":
-        return [{ label: "Enter the password again", run: () => open("save") }];
+        return [
+          {
+            label: "Enter the password",
+            run: () => {
+              // It may have been given a password after it was picked.
+              update({ encryptedBackup: true });
+              open("save");
+            },
+          },
+        ];
       case "folder":
         return [anotherFolder];
       case "space":
@@ -252,6 +263,11 @@ export default function App() {
             ];
       case "photos":
         return [{ label: "Keep photos as they are", run: () => save({ copyMethod: "clone" }) }];
+      case "attachments":
+        return [
+          { label: "Use the normal folder", run: () => save({ attachmentRoot: "" }) },
+          { label: "Go back", run: () => open("save") },
+        ];
       case "tool":
         return [{ label: "Open Export tool", run: () => setPanel("tool") }];
       case "retry":
@@ -374,7 +390,7 @@ export default function App() {
           id="stopped"
           key="stopped"
           lead={
-            usesStructuredCsvExport(options)
+            usesStructuredCsvExport(options) || !outcome.outputPath
               ? "No file was made, and nothing you had before was changed."
               : "Some messages may already be saved here, but not all of them. Press Start again to save the full set."
           }
@@ -440,6 +456,8 @@ export default function App() {
           />
         ) : step === "format" ? (
           <FormatStep
+            fileManager={fileManager}
+            onOpenPath={openPath}
             onPickAttachments={() =>
               void pick(selectAttachmentFolder, (attachmentRoot) => ({ attachmentRoot }))
             }
@@ -456,7 +474,7 @@ export default function App() {
             onOpenPath={openPath}
             onPasswordChange={(value) => {
               setNudge(null);
-              setPassword(value);
+              setTyped({ backup: options.databasePath ?? "", password: value });
             }}
             onPickFolder={() => void pick(selectOutputFolder, (outputPath) => ({ outputPath }))}
             options={options}
@@ -527,7 +545,7 @@ export default function App() {
           <button
             className="primary-button primary-button--large"
             disabled={backups.scanning}
-            onClick={() => void backups.refresh()}
+            onClick={() => void backups.lookAgain()}
             type="button"
           >
             {backups.scanning ? "Looking…" : "Look again"}
@@ -565,6 +583,8 @@ export default function App() {
       </>
     );
   }
+
+  const notices = <Toasts onDismiss={dismiss} toasts={toasts} />;
 
   return (
     <LazyMotion features={domMax} strict>
@@ -649,14 +669,17 @@ export default function App() {
 
           <HistoryPanel
             logs={history.logs}
+            notices={panel === "history" ? notices : null}
             onClose={() => setPanel(null)}
             onOpenPath={openPath}
             open={panel === "history"}
+            problem={history.problem}
             tool={tool}
           />
           {isSpenlioEdition ? null : (
             <ToolPanel
               fileManager={fileManager}
+              notices={panel === "tool" ? notices : null}
               onClose={() => setPanel(null)}
               onOpenPath={openPath}
               open={panel === "tool"}
@@ -665,7 +688,7 @@ export default function App() {
             />
           )}
           <AboutDialog onClose={() => setPanel(null)} open={panel === "about"} spenlioEdition={isSpenlioEdition} />
-          <Toasts onDismiss={dismiss} toasts={toasts} />
+          {panel === "history" || panel === "tool" ? null : notices}
         </div>
       </MotionConfig>
     </LazyMotion>

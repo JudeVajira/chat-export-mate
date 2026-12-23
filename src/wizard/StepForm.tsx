@@ -1,6 +1,6 @@
 import * as m from "motion/react-m";
 import { useIsPresent, type Variants } from "motion/react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { leave, settle } from "../ui/motion";
 
 /**
@@ -36,6 +36,14 @@ export function StepForm({
   const heading = useRef<HTMLHeadingElement>(null);
   const arrivedByMoving = useRef(direction !== 0);
   const leaving = !useIsPresent();
+
+  // The page keeps its scroll position between steps. This runs before anything inside the new step
+  // asks to be scrolled to.
+  useLayoutEffect(() => {
+    if (arrivedByMoving.current) {
+      form.current?.parentElement?.scrollTo({ top: 0 });
+    }
+  }, []);
 
   // Moving between steps puts the keyboard where the answer goes: a field that must be filled in,
   // else the chosen reply, else the question itself.

@@ -237,10 +237,8 @@ pub async fn open_local_path(app: AppHandle, request: PathRequest) -> Result<(),
             nearest_folder(&path)
         };
         let target = target.ok_or("That folder doesn't exist any more.")?;
-        // On a Mac an app is a folder, and opening it would start it. Finder only shows it.
-        let with = (cfg!(target_os = "macos") && target.is_dir()).then_some("Finder");
         app.opener()
-            .open_path(path_text(target), with)
+            .open_path(path_text(target), None::<&str>)
             .map_err(to_string)
     })
     .await?
@@ -249,7 +247,17 @@ pub async fn open_local_path(app: AppHandle, request: PathRequest) -> Result<(),
 /// The folder itself, or the closest one above it. An export folder that hasn't been made yet
 /// still has somewhere to show.
 fn nearest_folder(path: &Path) -> Option<&Path> {
-    path.ancestors().find(|folder| folder.is_dir())
+    path.ancestors()
+        .find(|folder| folder.is_dir() && !is_inside_mac_app(folder))
+}
+
+/// On a Mac an app is a folder, and opening it would start it.
+fn is_inside_mac_app(folder: &Path) -> bool {
+    cfg!(target_os = "macos")
+        && folder.ancestors().any(|part| {
+            part.extension()
+                .is_some_and(|name| name.eq_ignore_ascii_case("app"))
+        })
 }
 
 /// Windows unpacks a program opened from inside a ZIP file into the temp folder.

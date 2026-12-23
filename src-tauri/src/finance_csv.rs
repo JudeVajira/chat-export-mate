@@ -6,7 +6,7 @@ use crate::{
     runs::CancelFlag,
     support::{plural_suffix, resolve_path, to_string},
 };
-use chrono::{Days, NaiveDate};
+use chrono::{Days, Local, NaiveDate};
 use crabapple::{
     backup::models::manifest::manifest_plist::ManifestData, error::BackupError, Authentication,
     Backup,
@@ -17,7 +17,11 @@ use imessage_database::{
         messages::Message,
         table::{get_connection, Cacheable, Table, DEFAULT_PATH_IOS},
     },
-    util::{dates::get_offset, dirs::default_db_path, query_context::QueryContext},
+    util::{
+        dates::{get_offset, TIMESTAMP_FACTOR},
+        dirs::default_db_path,
+        query_context::QueryContext,
+    },
 };
 use rusqlite::{Connection, MAIN_DB};
 use std::{
@@ -136,6 +140,8 @@ pub fn export_finance_csv(
         messages.len(),
         plural_suffix(messages.len())
     ));
+    // The last moment to stop. After this the earlier file is replaced.
+    cancel.check()?;
     write_finance_csv(&resolve_path(request.output_path), request.layout, messages)
 }
 
@@ -244,7 +250,6 @@ fn describe_backup_access_error(error: BackupError) -> String {
     match error {
         BackupError::PasswordOrKeyIncorrect
         | BackupError::PasswordOrKeyRequired
-        | BackupError::ManifestDbNotFound
         | BackupError::Crypto(_) => {
             "The backup password did not work, or the backup could not be unlocked. Re-enter the password and try again."
                 .to_string()
@@ -395,24 +400,38 @@ fn message_table_columns(db: &Connection) -> Result<HashSet<String>, String> {
     Ok(columns)
 }
 
-/// Upstream reads an end date as the first moment of that day, which would drop the whole last
-/// day. The app promises both days are included, so the bound is the start of the next day.
+/// The app promises that the first and the last day are both included, so the end is the start of
+/// the day after. Upstream's own date filter would drop the whole last day, and refuses days that
+/// have no midnight.
 fn date_bounds(filters: &MessageFilters) -> Result<QueryContext, String> {
-    let mut bounds = QueryContext::default();
-    if let Some(start_date) = filters.start_date.filter(|date| !date.is_empty()) {
-        bounds.set_start(start_date).map_err(to_string)?;
-    }
-    if let Some(end_date) = filters.end_date.filter(|date| !date.is_empty()) {
-        let day_after = NaiveDate::parse_from_str(end_date, "%Y-%m-%d")
-            .ok()
-            .and_then(|date| date.checked_add_days(Days::new(1)))
-            .ok_or_else(|| format!("Invalid end date: {end_date}"))?;
-        bounds
-            .set_end(&day_after.format("%Y-%m-%d").to_string())
-            .map_err(to_string)?;
-    }
+    let bound = |date: Option<&str>, name: &str, days_later: u64| {
+        date.filter(|date| !date.is_empty())
+            .map(|date| {
+                NaiveDate::parse_from_str(date, "%Y-%m-%d")
+                    .ok()
+                    .and_then(|day| day.checked_add_days(Days::new(days_later)))
+                    .and_then(start_of_day)
+                    .ok_or_else(|| format!("Invalid {name} date: {date}"))
+            })
+            .transpose()
+    };
 
-    Ok(bounds)
+    Ok(QueryContext {
+        start: bound(filters.start_date, "start", 0)?,
+        end: bound(filters.end_date, "end", 1)?,
+        ..QueryContext::default()
+    })
+}
+
+/// In the time format of the Messages database. Where clocks go forward at midnight, the day
+/// starts a little later.
+fn start_of_day(day: NaiveDate) -> Option<i64> {
+    let start = (0..24 * 4).find_map(|quarter| {
+        day.and_hms_opt(quarter / 4, quarter % 4 * 15, 0)?
+            .and_local_timezone(Local)
+            .earliest()
+    })?;
+    Some(start.timestamp_nanos_opt()? - get_offset() * TIMESTAMP_FACTOR)
 }
 
 fn message_text(db: &Connection, message: &mut Message) -> String {
@@ -1041,17 +1060,41 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_export_stops_and_writes_nothing() {
-        let cancel = CancelFlag::default();
-        cancel.cancel();
+    fn a_cancelled_export_keeps_the_earlier_file() {
+        let root = TempFolder::new("cancelled");
+        let database = root.join("chat.db");
+        fs::write(&database, &*sample_database().serialize(MAIN_DB).unwrap()).unwrap();
+        let earlier = root.join(COMBINED_FILE);
+        fs::write(&earlier, "earlier").unwrap();
+        let export = |stop_at: &str| {
+            let cancel = CancelFlag::default();
+            export_finance_csv(
+                &FinanceCsvRequest {
+                    platform: Some("macOS"),
+                    source_path: Some(&path_text(&database)),
+                    output_path: &path_text(&root),
+                    layout: FinanceCsvLayout::Combined,
+                    filters: MessageFilters::default(),
+                    backup_password: None,
+                },
+                &cancel,
+                |line| {
+                    if line.starts_with(stop_at) {
+                        cancel.cancel();
+                    }
+                },
+            )
+        };
 
-        let result =
-            collect_finance_messages(&sample_database(), &MessageFilters::default(), &cancel);
-
-        assert_eq!(
-            result.err().as_deref(),
-            Some(crate::runs::CANCELLED_MESSAGE)
-        );
+        for stop_at in ["Reading", "Writing"] {
+            assert_eq!(
+                export(stop_at).err().as_deref(),
+                Some(crate::runs::CANCELLED_MESSAGE)
+            );
+            assert_eq!(fs::read_to_string(&earlier).unwrap(), "earlier");
+        }
+        assert_eq!(export("never").unwrap().row_count, 2);
+        assert_ne!(fs::read_to_string(&earlier).unwrap(), "earlier");
     }
 
     #[test]
@@ -1119,6 +1162,10 @@ mod tests {
         assert_eq!(
             describe_backup_access_error(BackupError::PasswordOrKeyIncorrect),
             "The backup password did not work, or the backup could not be unlocked. Re-enter the password and try again."
+        );
+        // The password is checked first, so this is a damaged backup and not a wrong password.
+        assert!(
+            !describe_backup_access_error(BackupError::ManifestDbNotFound).contains("password")
         );
     }
 

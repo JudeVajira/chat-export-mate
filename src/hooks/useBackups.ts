@@ -27,6 +27,7 @@ export function useBackups({
   const [scanning, setScanning] = useState(true);
   const [folderProblem, setFolderProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [searches, setSearches] = useState(0);
   const scan = useRef<Promise<void> | null>(null);
   const path = options.platform === "iOS" ? (options.databasePath ?? "") : "";
 
@@ -45,10 +46,13 @@ export function useBackups({
     [update],
   );
 
-  const refresh = useCallback(() => {
+  /** `quietly` keeps the page as it is, for a search that nobody asked for. */
+  const refresh = useCallback((quietly = false) => {
     setAttempt((current) => current + 1);
-    scan.current ??= (async () => {
+    if (!quietly) {
       setScanning(true);
+    }
+    scan.current ??= (async () => {
       try {
         setFound(await listIphoneBackups());
       } catch (error) {
@@ -60,6 +64,11 @@ export function useBackups({
     })();
     return scan.current;
   }, [notify]);
+
+  const lookAgain = useCallback(() => {
+    setSearches((current) => current + 1);
+    return refresh();
+  }, [refresh]);
 
   useEffect(() => {
     if (ready) {
@@ -133,11 +142,12 @@ export function useBackups({
     backups: listed,
     selected: selectedBackup(path, chosen, missingPath),
     scanning,
-    /** How often this computer has been searched so far. */
-    searches: attempt,
+    /** How often someone pressed Look again. */
+    searches,
     folderProblem,
     choose,
     chooseFolder,
+    lookAgain,
     refresh,
   };
 }

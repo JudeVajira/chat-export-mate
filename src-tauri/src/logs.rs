@@ -50,7 +50,7 @@ impl RunLogKind {
     }
 }
 
-/// Everything a saved run log records. The backup password must already be redacted.
+/// Everything a saved run log records. The backup password must never be part of it.
 pub struct RunLog<'a> {
     pub kind: RunLogKind,
     pub started_at: &'a str,

@@ -1,5 +1,5 @@
 import { ChevronRight, FileText, FolderOpen, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   describeStoredLog,
   filterStoredLogs,
@@ -26,17 +26,23 @@ const statusNames: Record<LogStatus, string> = {
 
 export function HistoryPanel({
   logs,
+  notices,
   onClose,
   onOpenPath,
   open,
+  problem,
   tool,
 }: {
   logs: StoredLogEntry[] | null;
+  notices: ReactNode;
   onClose: () => void;
   onOpenPath: (path: string) => void;
   open: boolean;
+  /** Why the past exports can't be listed. */
+  problem: string | null;
   tool: ExporterTool;
 }) {
+  const notCollected = tool.message?.task === "bundle" ? tool.message : null;
   const [query, setQuery] = useState("");
   const sorted = useMemo(() => sortStoredLogs(logs ?? []), [logs]);
   const shown = useMemo(() => filterStoredLogs(sorted, query), [sorted, query]);
@@ -45,7 +51,16 @@ export function HistoryPanel({
     <Overlay
       footer={
         <>
-          <p>Getting help? Put the records in one folder, look through them, then share it yourself.</p>
+          <div aria-live="polite">
+            {notCollected ? (
+              <div className="problem">
+                <p>{notCollected.text}</p>
+                {notCollected.details ? <pre>{notCollected.details}</pre> : null}
+              </div>
+            ) : (
+              <p>Getting help? Put the records in one folder, look through them, then share it yourself.</p>
+            )}
+          </div>
           <button
             className="soft-button"
             disabled={tool.task === "bundle"}
@@ -59,6 +74,7 @@ export function HistoryPanel({
       }
       kind="drawer"
       lead="Every export leaves a record on this computer."
+      notices={notices}
       onClose={onClose}
       open={open}
       title="History"
@@ -75,7 +91,12 @@ export function HistoryPanel({
           />
         </label>
       ) : null}
-      {logs === null ? null : shown.length === 0 ? (
+      {problem ? (
+        <div className="problem" role="status">
+          <p>Your past exports couldn&apos;t be listed. Close this panel and open it again.</p>
+          <pre>{problem}</pre>
+        </div>
+      ) : logs === null ? null : shown.length === 0 ? (
         <p className="empty">{sorted.length === 0 ? "Nothing exported yet." : "Nothing matches that."}</p>
       ) : (
         <ul className="history">

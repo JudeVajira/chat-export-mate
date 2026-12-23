@@ -40,7 +40,7 @@ export function useExportRun({
   const [phase, setPhase] = useState<RunPhase>({ kind: "idle" });
   const [lines, setLines] = useState<ProcessOutputEvent[]>([]);
   const eventId = useRef<string | null>(null);
-  const stopRequested = useRef(false);
+  const stopper = useRef(new AbortController());
   /** Set at once, unlike `phase`, so two starts can never overlap. */
   const busy = useRef(false);
 
@@ -80,18 +80,21 @@ export function useExportRun({
     };
   }, []);
 
-  async function run(options: ExportOptions): Promise<RunOutcome> {
+  async function run(options: ExportOptions, stopped: AbortSignal): Promise<RunOutcome> {
     let executablePath = "";
     if (!usesStructuredCsvExport(options)) {
       try {
         // Look every time. An antivirus program may have taken the tool away since the app opened.
-        let probe = await tool.detect();
+        let probe = await unlessStopped(stopped, tool.detect());
         if (!probe.found) {
           setDoing("tool");
-          probe = await tool.install();
+          probe = await unlessStopped(stopped, tool.install());
         }
         executablePath = probe.path ?? "";
       } catch (error) {
+        if (stopped.aborted) {
+          return { kind: "stopped", outputPath: null };
+        }
         return { kind: "failed", error: toolProblem(error, tool.downloadable) };
       }
       setDoing("export");
@@ -101,8 +104,8 @@ export function useExportRun({
     if (!folder.writable) {
       return { kind: "failed", error: folderProblem(folder.error ?? folder.detail) };
     }
-    if (stopRequested.current) {
-      return { kind: "stopped", outputPath: folder.exportPath };
+    if (stopped.aborted) {
+      return { kind: "stopped", outputPath: null };
     }
 
     eventId.current = createProcessEventId("export");
@@ -119,7 +122,7 @@ export function useExportRun({
         backupPassword:
           options.platform === "iOS" && options.encryptedBackup ? password : undefined,
       }),
-      options.dateRange,
+      options,
     );
   }
 
@@ -134,14 +137,14 @@ export function useExportRun({
     }
 
     busy.current = true;
-    stopRequested.current = false;
+    stopper.current = new AbortController();
     setLines([]);
     setPhase({ kind: "running", startedAt: Date.now(), doing: "export", stopping: false });
 
     let outcome: RunOutcome;
     try {
       // The app may have been open since last month, so work out "This month" again.
-      outcome = await run(rollDateRange({ ...options, ...changes }));
+      outcome = await run(rollDateRange({ ...options, ...changes }), stopper.current.signal);
     } catch (error) {
       outcome = {
         kind: "failed",
@@ -155,7 +158,7 @@ export function useExportRun({
   }
 
   const stop = useCallback(() => {
-    stopRequested.current = true;
+    stopper.current.abort();
     setPhase((current) => (current.kind === "running" ? { ...current, stopping: true } : current));
     if (eventId.current) {
       void stopRun(eventId.current);
@@ -172,4 +175,13 @@ export function useExportRun({
   const reset = useCallback(() => setPhase({ kind: "idle" }), []);
 
   return { phase, status: latestStatus(lines), start, stop, reset };
+}
+
+/** Lets go of work that can't be interrupted, such as a download, as soon as Stop is pressed. */
+function unlessStopped<T>(stopped: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    work.then(resolve, reject);
+    stopped.throwIfAborted();
+    stopped.addEventListener("abort", () => reject(stopped.reason), { once: true });
+  });
 }

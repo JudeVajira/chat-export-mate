@@ -34,6 +34,9 @@ export interface FakeDesktopScenario {
   insideZip?: boolean;
   /** GitHub can't be reached when the export tool is needed. */
   installFails?: boolean;
+  /** Commands that answer with an error, or never answer. */
+  fails?: string[];
+  hangs?: string[];
 }
 
 export interface FakeDesktopCall {
@@ -127,6 +130,8 @@ export function installFakeDesktop(input: {
   const calls: FakeDesktopCall[] = [];
   let nextId = 1;
   let exporterInstalled = scenario.exporterInstalled ?? true;
+  let version = "4.2.0";
+  let customPath: string | null = null;
 
   if (scenario.onboarded !== false) {
     window.localStorage.setItem("chatexportmate.onboarded.general", "true");
@@ -143,20 +148,27 @@ export function installFakeDesktop(input: {
     }
   };
 
-  const probe = () => ({
-    found: exporterInstalled,
-    path: exporterInstalled ? "C:\\Users\\Sam\\AppData\\Roaming\\exporter\\4.2.0\\imessage-exporter.exe" : null,
-    version: exporterInstalled ? "4.2.0" : null,
-    raw_version_output: exporterInstalled ? "imessage-exporter 4.2.0" : null,
-    error: exporterInstalled ? null : "imessage-exporter was not found on PATH",
-    managed: exporterInstalled,
-    source: exporterInstalled ? "managed" : "missing",
-  });
+  const probe = () => {
+    const found = customPath !== null || exporterInstalled;
+    return {
+      found,
+      path:
+        customPath ??
+        (exporterInstalled
+          ? `C:\\Users\\Sam\\AppData\\Roaming\\exporter\\${version}\\imessage-exporter.exe`
+          : null),
+      version: found ? version : null,
+      raw_version_output: found ? `imessage-exporter ${version}` : null,
+      error: found ? null : "imessage-exporter was not found on PATH",
+      managed: found && customPath === null,
+      source: customPath ? "custom" : exporterInstalled ? "managed" : "missing",
+    };
+  };
 
   const managedState = () => ({
     installRoot: "C:\\Users\\Sam\\AppData\\Roaming\\com.chatexportmate.desktop\\exporter",
-    activePath: probe().path,
-    activeVersion: probe().version,
+    activePath: exporterInstalled ? probe().path : null,
+    activeVersion: exporterInstalled ? version : null,
     installedVersions: exporterInstalled ? ["4.2.0", "4.1.0"] : [],
     error: null,
   });
@@ -320,13 +332,29 @@ export function installFakeDesktop(input: {
         completedAt: "1783600092000",
         logPath: "C:\\Users\\Sam\\run-logs\\export-run-1783600000000.log",
         outputPath: request.outputPath,
-        csvPath: structured && success ? `${request.outputPath}\\spenlio-sms-export.csv` : null,
+        csvPath:
+          structured && success
+            ? `${request.outputPath}\\${request.csvLayout === "spenlioBySender" ? "spenlio-sms-export-by-sender" : "spenlio-sms-export.csv"}`
+            : null,
         rowCount: request.requestedFormat === "csv" && success ? 1284 : null,
         fileCount: request.requestedFormat === "csv" && success ? 1 : null,
         senderCount: structured && success ? 14 : null,
         conversationCount: success && !structured ? (scenario.conversationCount ?? 38) : null,
         heicCount: success && !structured ? (scenario.heicCount ?? 0) : null,
       };
+    },
+    activate_managed_exporter_version: (args) => {
+      version = (args.request as { version: string }).version;
+      customPath = null;
+      return { probe: probe(), state: managedState() };
+    },
+    set_custom_exporter_path: (args) => {
+      customPath = (args.request as { path: string }).path;
+      return probe();
+    },
+    clear_custom_exporter_path: () => {
+      customPath = null;
+      return probe();
     },
     run_exporter_diagnostics: () => ({
       command: "imessage-exporter -d",
@@ -369,6 +397,12 @@ export function installFakeDesktop(input: {
         throw `Unknown command in fake desktop: ${command}`;
       }
       await wait(5);
+      if (scenario.hangs?.includes(command)) {
+        await never;
+      }
+      if (scenario.fails?.includes(command)) {
+        throw "Access is denied. (os error 5)";
+      }
       return handler(args);
     },
   };

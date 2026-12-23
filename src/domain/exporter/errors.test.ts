@@ -18,6 +18,9 @@ describe("translateExporterError", () => {
     ["Selected filter `zzz` does not match any participants!", "person"],
     ["Password or derived key is incorrect", "password"],
     ["Manifest.plist not found at C:/Backup/1", "source"],
+    ["Manifest.db not found or could not be decrypted", "source"],
+    ["Invalid configuration: Database file `C:/B/31/31bb` does not exist at the specified path!", "source"],
+    ["Invalid configuration: Supplied --attachment-root `/Volumes/Old` does not exist!", "attachments"],
   ])("sends %j to the step that can fix it", (details, recovery) => {
     expect(translateExporterError(details)).toMatchObject({ recovery, rawDetails: details });
   });
@@ -36,6 +39,27 @@ describe("translateExporterError", () => {
 
     expect(error.title).toBe("The export stopped early");
     expect(error.rawDetails).toBe("Something brand new broke");
+  });
+
+  it("doesn't blame a warning when the tool was stopped without a word", () => {
+    const only = "No HEIC converter found, image attachments will not be converted!";
+
+    expect(translateExporterError(only)).toMatchObject({
+      title: "The export stopped early",
+      rawDetails: only,
+    });
+  });
+
+  it("doesn't call it a wrong password when nobody was asked for one", () => {
+    for (const details of [
+      "Encrypted backups need the backup password. The password is used only for this export and is not saved.",
+      "No terminal available to prompt for the iOS backup password",
+    ]) {
+      expect(translateExporterError(details)).toMatchObject({
+        title: "This backup has a password",
+        recovery: "password",
+      });
+    }
   });
 
   it("isn't misled by an encrypted backup that opened with its password", () => {
@@ -89,6 +113,12 @@ describe("translateExporterError", () => {
     expect(
       toolProblem("Downloaded imessage-exporter 4.2.0 could not be verified: Access is denied.", true).title,
     ).toBe("This computer blocked the export tool");
+    expect(toolProblem("There is not enough space on the disk. (os error 112)", true).title).toContain(
+      "drive is full",
+    );
+    expect(toolProblem("Access is denied. (os error 5)", true).title).toBe(
+      "This computer blocked the export tool",
+    );
     expect(toolProblem("no asset", false)).toMatchObject({ recovery: "tool", rawDetails: "no asset" });
   });
 

@@ -52,7 +52,9 @@ Change a rule in the pure module and its unit test first, then the component. A 
 - The footer buttons share one place on screen, so the second half of a double-click is ignored there. Without that, it presses Stop right after Save.
 - Ask for the backup password on Save only, and clear it after every run.
 - Say what will happen to existing files before the run: a new dated folder, or a replaced Spenlio file. Never tell anyone to delete files.
-- Stopping is a choice, not an error; keep it visually apart from failure.
+- Stopping is a choice, not an error; keep it visually apart from failure. It must work at once, also while the export tool downloads.
+- An open panel makes the rest of the page unreachable. Problems inside a panel are shown in it, and notices are rendered in it too.
+- Searches nobody asked for, such as on window focus, must not change what someone is reading.
 - Do not report success from exit code 0 alone. `conversationCount` of 0 means nothing matched.
 
 # When something goes wrong

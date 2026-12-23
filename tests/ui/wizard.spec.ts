@@ -1,5 +1,5 @@
 import { App, expect, test } from "./app";
-import { olderBackup, sampleBackup, type FakeDesktopScenario } from "./fakeDesktop";
+import { olderBackup, sampleBackup, sampleLogs, type FakeDesktopScenario } from "./fakeDesktop";
 
 const backupFolder = sampleBackup.path;
 const messagesFolder = "C:\\Users\\Sam\\Documents\\Messages";
@@ -12,6 +12,17 @@ const returning: FakeDesktopScenario = {
 
 function saved(options: Record<string, unknown>, rest: FakeDesktopScenario = {}): FakeDesktopScenario {
   return { ...returning, ...rest, savedOptions: { databasePath: backupFolder, ...options } };
+}
+
+/** The app's window is back in front, perhaps after its backup was given a password. */
+async function comeBack(app: App, { nowEncrypted = false } = {}): Promise<void> {
+  await app.page.evaluate((encrypted) => {
+    const page = window as unknown as { __fakeDesktopScenario: FakeDesktopScenario };
+    if (encrypted) {
+      page.__fakeDesktopScenario.backups![0].encrypted = true;
+    }
+    window.dispatchEvent(new Event("focus"));
+  }, nowEncrypted);
 }
 
 async function start(app: App): Promise<void> {
@@ -77,6 +88,23 @@ test.describe("first visit", () => {
     await app.button("Look again").click();
     await expect.poll(async () => (await app.calls("list_iphone_backups")).length).toBe(2);
     await expect(app.page.getByText("Still no backup here.")).toBeVisible();
+  });
+
+  test("coming back to the window keeps the backup guide where it was", async ({ openApp, page }) => {
+    await page.setViewportSize({ width: 1040, height: 720 });
+    const app = await openApp();
+    await expect(app.page.getByText("There is no iPhone backup on this computer yet.")).toBeVisible();
+    const pages = app.page.locator(".pages");
+    await pages.evaluate((element) => element.scrollTo(0, 30));
+    const before = await pages.evaluate((element) => element.scrollTop);
+    expect(before).toBeGreaterThan(0);
+
+    await comeBack(app);
+    await expect.poll(async () => (await app.calls("list_iphone_backups")).length).toBe(2);
+    await app.page.waitForTimeout(100);
+
+    expect(await pages.evaluate((element) => element.scrollTop)).toBe(before);
+    await expect(app.page.getByText("Still no backup here.")).toHaveCount(0);
   });
 
   test("catches a folder that isn't a backup, then accepts one that is", async ({ openApp }) => {
@@ -168,6 +196,32 @@ test.describe("CSV", () => {
     });
   }
 
+  test("the files for each sender are shown in their own folder", async ({ openApp }) => {
+    const app = await openApp(saved({ format: "csv", csvLayout: "spenlioBySender" }));
+    await start(app);
+
+    const folder = `${messagesFolder}\\spenlio-sms-export-by-sender`;
+    await expect(app.page.locator("code.path").last()).toHaveText(folder);
+    await app.button("Open folder").click();
+    await expect.poll(async () => (await app.calls("open_local_path")).at(-1)).toEqual({ path: folder });
+  });
+
+  test("a name left over from another export is named as the reason", async ({ openApp }) => {
+    const app = await openApp(
+      saved(
+        { format: "csv", csvLayout: "spenlioCombined", conversationFilter: "Mum" },
+        { exportOutcome: "failure", exportStderr: "No named business-sender SMS messages were found." },
+      ),
+    );
+    await start(app);
+
+    await expect(app.question).toHaveText("Nothing with that name");
+    await expect(app.page.getByText("“Mum”")).toBeVisible();
+    await app.button("Save everyone").click();
+    await expect.poll(async () => (await app.calls("execute_exporter")).length).toBe(2);
+    expect(await app.exported()).toMatchObject({ conversationFilter: "" });
+  });
+
   test("Spenlio layouts work without the export tool", async ({ openApp }) => {
     const app = await openApp(
       saved({ format: "csv", csvLayout: "spenlioCombined" }, { exporterInstalled: false, release: null }),
@@ -247,7 +301,51 @@ test.describe("password", () => {
     await start(app);
 
     await expect(app.question).toHaveText("That password didn't open the backup");
-    await app.button("Enter the password again").click();
+    await app.button("Enter the password").click();
+    await expect(app.page.getByRole("textbox", { name: "Backup password" })).toBeFocused();
+  });
+});
+
+test.describe("password for the right backup", () => {
+  test("is not carried over to another one", async ({ openApp }) => {
+    const app = await openApp({
+      ...returning,
+      backups: [{ ...sampleBackup, encrypted: true }, olderBackup],
+    });
+    const password = app.page.getByRole("textbox", { name: "Backup password" });
+    await password.fill("first phone");
+
+    await app.trail("Messages").click();
+    await app.choose(/Sam's old iPhone/u);
+    await app.trail("Save").click();
+
+    await expect(password).toHaveValue("");
+  });
+
+  test("is asked for when the backup got one while the app was open", async ({ openApp }) => {
+    const app = await openApp({
+      backups: [{ ...sampleBackup }],
+      savedOptions: { databasePath: backupFolder },
+    });
+    const password = app.page.getByRole("textbox", { name: "Backup password" });
+    await expect(app.question).toHaveText("Where should they go?");
+    await expect(password).toHaveCount(0);
+
+    await comeBack(app, { nowEncrypted: true });
+
+    await expect(password).toBeVisible();
+  });
+
+  test("is asked for when only the export finds out", async ({ openApp }) => {
+    const app = await openApp({
+      ...returning,
+      exportOutcome: "failure",
+      exportStderr: "No terminal available to prompt for the iOS backup password",
+    });
+    await start(app);
+
+    await expect(app.question).toHaveText("This backup has a password");
+    await app.button("Enter the password").click();
     await expect(app.page.getByRole("textbox", { name: "Backup password" })).toBeFocused();
   });
 });
@@ -271,6 +369,25 @@ test.describe("while exporting", () => {
     await app.button("Stop").click();
     await app.button("Go back").click();
     await expect(app.question).toHaveText("Where should they go?");
+  });
+
+  test("can be stopped while the export tool downloads", async ({ openApp }) => {
+    const app = await openApp({
+      ...returning,
+      exporterInstalled: false,
+      hangs: ["install_latest_exporter"],
+    });
+    await start(app);
+    await expect(app.page.getByText("Downloading the export tool")).toBeVisible();
+
+    await app.button("Stop").click();
+    await expect(app.question).toHaveText("You stopped it");
+    await expect(app.page.getByText("No file was made")).toBeVisible();
+
+    // The download carries on, so starting again waits for it instead of starting another.
+    await app.button("Start again").click();
+    await expect(app.page.getByText("Downloading the export tool")).toBeVisible();
+    expect(await app.calls("install_latest_exporter")).toHaveLength(1);
   });
 
   test("a failure leads back to the step that can fix it", async ({ openApp }) => {
@@ -426,6 +543,9 @@ test.describe("when something goes wrong, the button puts it right", () => {
       ["No text transcript files were found", { dateRange: "lastMonth" }],
       ["No text transcript files were found", {}],
       ["Failed to convert image: imagemagick", {}],
+      ["Supplied --attachment-root `/Volumes/Old` does not exist!", {}],
+      ["No terminal available to prompt for the iOS backup password", {}],
+      ["No text transcript files were found", { conversationFilter: "Zed" }],
       ["a brand new failure", {}],
     ] as const) {
       const app = await openApp(failing(scenario, how));
@@ -504,6 +624,73 @@ test.describe("a backup that changes while the app is open", () => {
   });
 });
 
+test.describe("panels", () => {
+  const logs = sampleLogs;
+
+  for (const edition of ["general", "spenlio"] as const) {
+    test(`say why records can't be collected (${edition})`, async ({ openApp }) => {
+      const app = await openApp({ ...returning, logs, fails: ["create_support_bundle"] }, edition);
+      await app.button("History").click();
+      await app.button("Collect records").click();
+
+      await expect(app.page.getByText("The records couldn't be collected.")).toBeInViewport();
+    });
+  }
+
+  test("say why past exports can't be listed", async ({ openApp }) => {
+    const app = await openApp({ ...returning, fails: ["list_exporter_logs"] });
+    await app.button("History").click();
+
+    await expect(app.page.getByText("Your past exports couldn't be listed.")).toBeVisible();
+  });
+
+  test("show notices where they can be read and closed", async ({ openApp }) => {
+    const app = await openApp({ ...returning, logs, fails: ["open_local_path"] });
+    await app.button("History").click();
+    const history = app.page.getByRole("dialog", { name: "History" });
+    await history.locator("summary").first().click();
+    await history.getByRole("button", { name: "Open the export" }).click();
+
+    const notice = history.getByText("That couldn't be opened.");
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await history.getByRole("button", { name: "Dismiss" }).click();
+    await expect(notice).toHaveCount(0);
+  });
+
+  test("switch between export tools", async ({ openApp }) => {
+    const mine = "D:\\Tools\\imessage-exporter.exe";
+    const app = await openApp({ ...returning, pickedPath: mine });
+    await app.button("Export tool").click();
+    const panel = app.page.getByRole("dialog", { name: "Export tool" });
+
+    await panel.getByRole("button", { name: "4.1.0" }).click();
+    await expect(panel.getByRole("heading", { name: "Version 4.1.0" })).toBeVisible();
+    await panel.getByRole("button", { name: "Choose file" }).click();
+    await expect(panel.getByText(mine)).toBeVisible();
+    await panel.getByRole("button", { name: "Stop using my file" }).click();
+    await expect(panel.getByText(mine)).toHaveCount(0);
+  });
+});
+
+test.describe("Mac", () => {
+  test("a folder picked for the photos is shown and can be let go", async ({ openApp }) => {
+    const app = await openApp({
+      os: "macos",
+      savedOptions: { platform: "macOS", databasePath: "", attachmentRoot: "/Volumes/Old/Attachments" },
+    });
+    await app.trail("Format").click();
+    await expect(app.page.getByText("photos from another folder")).toBeVisible();
+    await app.page.getByText("Photos, names and printing").click();
+    await expect(app.page.getByText("/Volumes/Old/Attachments")).toBeVisible();
+
+    await app.button("Use the normal folder").click();
+    await expect(app.page.getByText("/Volumes/Old/Attachments")).toHaveCount(0);
+    await app.trail("Save").click();
+    await start(app);
+    expect((await app.exported()).args).not.toContain("-r");
+  });
+});
+
 test.describe("Spenlio edition", () => {
   const spenlio = saved({ outputPath: "C:\\Users\\Sam\\Documents\\Spenlio" });
 
@@ -567,6 +754,26 @@ test.describe("comfort", () => {
 
     await expect(app.question).toHaveCount(1);
     await expect(app.question).toHaveText("Where should they go?");
+  });
+
+  test("every question starts at its top", async ({ openApp, page }) => {
+    await page.setViewportSize({ width: 1040, height: 720 });
+    const many = Array.from({ length: 7 }, (_, index) => ({
+      ...sampleBackup,
+      id: `${index}`,
+      path: `${sampleBackup.path}${index}`,
+      resolvedPath: null,
+      encrypted: true,
+    }));
+    const app = await openApp({ backups: many, savedOptions: { databasePath: many[0].path } });
+    await app.page.getByText("I don't know the password").click();
+    await app.page.locator(".pages").evaluate((element) => element.scrollTo(0, 400));
+
+    await app.trail("Messages").click();
+
+    await expect(app.question).toHaveText("Where are your messages?");
+    await expect(app.question).toBeInViewport({ ratio: 1 });
+    expect(await app.page.locator(".pages").evaluate((element) => element.scrollTop)).toBe(0);
   });
 
   test("a double-click counts once", async ({ openApp }) => {

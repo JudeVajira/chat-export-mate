@@ -117,7 +117,7 @@ export function SourceStep({
 
       {needsFirstBackup ? (
         <>
-          {backups.searches > 1 ? (
+          {backups.searches > 0 ? (
             <p className="problem" role="status">
               Still no backup here. Is {onMac ? "Finder" : "Apple Devices"} still copying? Wait until it
               says it&apos;s done, then press <strong>Look again</strong>.
@@ -144,7 +144,7 @@ export function SourceStep({
           <button
             className="soft-button"
             disabled={backups.scanning}
-            onClick={() => void backups.refresh()}
+            onClick={() => void backups.lookAgain()}
             type="button"
           >
             <RefreshCw aria-hidden="true" className={backups.scanning ? "spin" : undefined} />
